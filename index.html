@@ -120,10 +120,10 @@ input[type=range]{width:100%;padding:0;background:transparent}
       <label>Limiter list <select id="customLimiter" class="lists optional"></select></label><label>Limiter time <select id="limiterTime"><option>GENERATE</option><option>PREEXECUTE</option><option>EXECUTE</option></select></label><label><span>Invert limiter</span><input type="checkbox" id="inverted"></label></div>
     <div class="row"><button id="stop">Clear step units (<span id="count">0</span>)</button></div>
   </div>
-  <div class="tile"><div class="ttl">Memory Domains</div><div id="domainBox"></div>
-    <div class="row"><button id="domAll">Select all</button><button id="domNone">Unselect all</button></div>
-    <p class="dim">Tramos del savestate, no los dominios reales de cada consola.</p>
-    <label>Rango propio <input type="checkbox" id="useCustom" checked></label><label>Desde % <input type="number" id="from" min="0" max="99.99" step="any" value="10"></label><label>Hasta % <input type="number" id="to" min="0.01" max="100" step="any" value="90"></label></div>
+  <div class="tile"><div class="ttl">Memory Domains</div><div id="memBox"></div><div id="domainBox"></div><input type="hidden" id="mem">
+    <div class="row"><button id="domAll">Select all</button><button id="domNone">Unselect all</button><button id="domBus" hidden>System Bus (solo RAM)</button></div>
+    <p class="dim" id="domNote">Inicia un juego para ver las áreas de memoria de su emulador.</p>
+    <label>Rango propio (% del savestate) <input type="checkbox" id="useCustom" checked></label><label>Desde % <input type="number" id="from" min="0" max="99.99" step="any" value="10"></label><label>Hasta % <input type="number" id="to" min="0.01" max="100" step="any" value="90"></label></div>
   <div class="tile"><div class="ttl">Listas (formato RTCV)</div><p class="dim">Carga archivos .txt de listas: un valor hexadecimal por línea. Aparecen en Vector, Cluster y Custom.</p><input type="file" id="listFile" accept=".txt" multiple style="max-width:100%"></div>
  </div>
  <div id="v-gh" class="cols" hidden>
@@ -287,19 +287,61 @@ engineChanged();
 const BLOCKS = Array.from({length: 8}, (_, i) => [i * 12.5, (i + 1) * 12.5]);
 BLOCKS.forEach(([a, b], i) => {
   const l = document.createElement("label"), c = document.createElement("input");
-  c.type = "checkbox"; c.id = "dom" + i; c.onchange = () => $("useCustom").checked = false;
+  c.type = "checkbox"; c.id = "dom" + i; c.onchange = () => { memTouched = true; $("useCustom").checked = false; };
   l.append("STATE " + a + "–" + b + "%", c); $("domainBox").append(l);
 });
-const setBlocks = v => { BLOCKS.forEach((_, i) => $("dom" + i).checked = v); $("useCustom").checked = false; };
-$("domAll").onclick = () => setBlocks(true); $("domNone").onclick = () => setBlocks(false);
+// Dominios reales del emulador en marcha (null = sin mapa: se usan los tramos de arriba)
+let memMap = null, memTouched = false, memSearch = null;
+const memIds = () => $("mem").value.split(",").filter(Boolean);
+const sizeText = n => n >= 1048576 ? n / 1048576 + " MB" : n >= 1024 ? n / 1024 + " KB" : n + " B";
+function renderDomains() {
+  const ids = memIds();
+  $("memBox").querySelectorAll("input").forEach(c => c.checked = ids.includes(c.value));
+}
+function chooseDomains(ids) {
+  memTouched = true; $("mem").value = ids.join(","); $("useCustom").checked = false;
+  BLOCKS.forEach((_, i) => $("dom" + i).checked = false); renderDomains();
+}
+const setBlocks = v => { BLOCKS.forEach((_, i) => $("dom" + i).checked = v); $("useCustom").checked = false; memTouched = true; };
+$("domAll").onclick = () => memMap ? chooseDomains(memMap.map(d => d.id)) : setBlocks(true);
+$("domNone").onclick = () => memMap ? chooseDomains([]) : setBlocks(false);
+$("domBus").onclick = () => { chooseDomains(memMap.filter(d => d.bus).map(d => d.id)); status("System Bus: seleccionada toda la RAM que ve la CPU. La ROM no está en el savestate."); };
+function showDomains(map, recovering) {
+  memMap = map; $("memBox").textContent = ""; $("domainBox").hidden = !!map; $("domBus").hidden = !map;
+  if (!map) { $("domNote").textContent = "Este emulador no tiene mapa de memoria: son tramos del savestate, no áreas reales de la consola."; return; }
+  map.forEach(d => {
+    const l = document.createElement("label"), c = document.createElement("input");
+    c.type = "checkbox"; c.value = d.id;
+    c.onchange = () => chooseDomains([...$("memBox").querySelectorAll("input:checked")].map(x => x.value));
+    l.append(d.name + " — " + sizeText(d.n), c); $("memBox").append(l);
+  });
+  $("domNote").textContent = "Áreas de " + sys[0] + ". Marca solo las que quieras corromper." + (sys[1] === "n64" ? " El mapa de N64 está sin probar con un juego real." : "");
+  // N64 y PS1 empiezan con el rango propio: toda su RAM principal incluye el código y se cuelga mucho
+  if (!recovering && !memTouched) {
+    $("mem").value = map.filter(d => d.main).map(d => d.id).join(",");
+    if (!["n64", "psx"].includes(sys[1])) $("useCustom").checked = false;
+  }
+  renderDomains();
+}
+function findDomains(recovering) {
+  clearTimeout(memSearch);
+  let tries = 0;
+  const attempt = () => {
+    let map = null;
+    try { map = RTC.memoryMap(gm().getState(), sys[1]); } catch (e) { console.warn(e); }
+    if (!map && ++tries < 5 && !["mame", "arcade"].includes(sys[1])) return memSearch = setTimeout(attempt, 1500);
+    showDomains(map, recovering);
+  };
+  attempt();
+}
 
 const SETTINGS = ["engine","precision","alignment","intensity","errorDelay","radius","algo","min","max","distortionDelay","maxInfinite","lockUnits","clearOnRewind","limiterList","valueList","unlockPrecision",
   "clusterList","chunkSize","method","modifier","clusterDir","splitUnits","filterAll","unitSource","valueSource","customValueList","storeAddress","storeTime","storeType","delay","lifetime","loop","tilt","customLimiter","limiterTime","inverted",
-  "useCustom","from","to",...BLOCKS.map((_, i) => "dom" + i)];
+  "useCustom","from","to","mem",...BLOCKS.map((_, i) => "dom" + i)];
 const getSettings = () => Object.fromEntries(SETTINGS.map(id => [id, $(id).type === "checkbox" ? $(id).checked : $(id).value]));
 function setSettings(o) {
   SETTINGS.forEach(id => { if (o && id in o) { if ($(id).type === "checkbox") $(id).checked = o[id]; else $(id).value = o[id]; } });
-  engineChanged(); $("intensity").oninput(); $("errorDelay").oninput();
+  engineChanged(); renderDomains(); $("intensity").oninput(); $("errorDelay").oninput();
 }
 function opts() {
   const o = getSettings();
@@ -311,7 +353,10 @@ function opts() {
     for (const [id, lo, hi] of [["from",0,99.99],["to",0.01,100]]) o[id] = Math.min(hi, Math.max(lo, +o[id] || lo));
     if (o.to <= o.from) throw new Error("'Hasta' debe ser mayor que 'Desde'");
     o.ranges = [[o.from, o.to]];
-  } else o.ranges = BLOCKS.filter((_, i) => o["dom" + i]);
+  } else {
+    const ids = memMap ? memIds().filter(id => memMap.some(d => d.id === id)) : [];
+    o.ranges = ids.length ? {core: sys[1], ids} : BLOCKS.filter((_, i) => o["dom" + i]);
+  }
   return o;
 }
 
@@ -393,7 +438,7 @@ function startGame(recovering) {
     EJS_biosUrl: bios || "",
     EJS_onGameStart: () => {
       const running = () => status("Juego en marcha." + (keyText("blast") ? " Manual Blast: " + keyText("blast") + " o el botón." : ""));
-      if (!restore) { ready = true; syncClip(); return running(); }
+      if (!restore) { ready = true; findDomains(false); syncClip(); return running(); }
       // Espera a que el juego dibuje unos cuadros antes de cargar el estado
       setTimeout(() => {
         ready = true;
@@ -401,7 +446,7 @@ function startGame(recovering) {
           gm().loadState(restore); safe = restore; restore = null; $("load").disabled = false;
           status("Emulador recuperado en tu último punto sano.");
         });
-        renderFinder(); syncClip();
+        findDomains(true); renderFinder(); syncClip();
       }, 1500);
     }});
   loadEmulator(0);
@@ -499,6 +544,8 @@ $("nEasy").onclick = () => {
   const n64 = sys[1] === "n64", psx = sys[1] === "psx";
   setSettings({engine:"nightmare", algo:"RANDOMTILT", precision:"1", alignment:0, min:"0", max:"255", radius:"SPREAD", intensity: n64 ? 30 : psx ? 30 : 5, errorDelay:60,
     useCustom:true, from: n64 ? 6 : psx ? 15 : 10, to: n64 ? 24 : psx ? 40 : 90});
+  // En consolas de cartucho basta con la RAM principal
+  if (memMap && !n64 && !psx) chooseDomains(memMap.filter(d => d.main).map(d => d.id));
   view("engine"); status("Easy Start aplicado. Pulsa Manual Blast.");
 };
 
@@ -711,6 +758,7 @@ function checkPreset(x) {
   if (!x || typeof x.name !== "string" || typeof x.settings !== "object" || !x.settings) throw new Error("preset no válido");
   const settings = {};
   SETTINGS.forEach(k => { if (["string","number","boolean"].includes(typeof x.settings[k])) settings[k] = x.settings[k]; });
+  if (!("mem" in settings)) settings.mem = "";
   if (settings.engine && !NAMES[settings.engine]) throw new Error("engine desconocido");
   const lists = {};
   Object.entries(x.lists || {}).forEach(([n, l]) => {

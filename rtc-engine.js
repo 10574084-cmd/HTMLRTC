@@ -1,5 +1,5 @@
 // Motores portados a JavaScript a partir de RTCV (CorruptCore), licencia MIT, Copyright (c) 2018-2020 Phil Girard & Daniel Barreiro. Ver LICENSE-RTCV.txt
-// Adaptación: el "dominio" es un tramo del savestate y las direcciones son relativas al bloque de memoria.
+// Adaptación: un "dominio" es un área de memoria localizada dentro del savestate (o un tramo %), con direcciones relativas a su inicio.
 const RTC = (() => {
   const rnd = n => Math.floor(Math.random() * n);
   const MAX = p => (1n << BigInt(p * 8)) - 1n;
@@ -15,8 +15,94 @@ const RTC = (() => {
     }
     return [0, s.length];
   }
-  // ranges: [[desde%, hasta%], ...] -> [[inicio, fin]] en bytes
+  // Mapas de memoria: dónde guarda cada núcleo sus áreas dentro del savestate
+  const text = (s, a, n) => String.fromCharCode(...s.subarray(a, a + n));
+  const le32 = (s, p) => (s[p] | s[p+1] << 8 | s[p+2] << 16 | s[p+3] << 24) >>> 0;
+  // [id, nombre, inicio, tamaño, "main" (por defecto) | "bus" (RAM visible por la CPU) | ""]
+  const D = (id, name, a, n, kind = "") => ({id, name, a, n, main: kind === "main", bus: kind !== ""});
+  const MAPS = {
+    nes(s, m) { // FCEUmm
+      if (text(s, m, 3) !== "FCS") return null;
+      const found = {};
+      for (let p = m + 16; p + 5 <= s.length;) {
+        const end = p + 5 + le32(s, p + 1);
+        for (let q = p + 5; q + 8 <= end && end <= s.length; q += 8 + le32(s, q + 4)) {
+          const key = text(s, q, 4).replace(/\0+$/, "");
+          if (!found[key]) found[key] = [q + 8, le32(s, q + 4)];
+        }
+        p = end;
+      }
+      return [["RAM", "RAM", "RAM principal", "main"], ["WRAM", "WRAM", "RAM del cartucho", "bus"], ["NTAR", "VRAM", "nametables (fondos)", ""],
+        ["PRAM", "PALRAM", "paletas", ""], ["SPRA", "OAM", "sprites", ""], ["CHRR", "CHR-RAM", "gráficos", ""]]
+        .filter(([k]) => found[k]).map(([k, id, desc, kind]) => D(id, id + " · " + desc, ...found[k], kind));
+    },
+    snes(s, m) { // Snes9x: bloques "XXX:000000:" + datos
+      if (text(s, m, 9) !== "#!s9xsnp:") return null;
+      const found = {};
+      for (let p = m + 14; p + 11 <= s.length;) {
+        const head = text(s, p, 11), n = Number(head.slice(4, 10));
+        if (head[3] !== ":" || head[10] !== ":" || !Number.isInteger(n)) break;
+        found[head.slice(0, 3)] = [p + 11, n]; p += 11 + n;
+      }
+      if (!found.RAM || !found.VRA) return null;
+      const out = [D("WRAM", "WRAM · RAM principal", ...found.RAM, "main")];
+      if (found.SRA) out.push(D("SRAM", "SRAM · RAM del cartucho (primeros 32 KB)", found.SRA[0], Math.min(32768, found.SRA[1]), "bus"));
+      out.push(D("VRAM", "VRAM · gráficos y mapas", ...found.VRA));
+      if (found.PPU && found.PPU[1] >= 2547) out.push(D("CGRAM", "CGRAM · paletas", found.PPU[0] + 64, 512), D("OAM", "OAM · sprites", found.PPU[0] + 2003, 544));
+      if (found.SND) out.push(D("APURAM", "APURAM · audio", found.SND[0], 65536));
+      return out;
+    },
+    gb(s, m) { // Gambatte: etiqueta\0 + tamaño de 3 bytes (big endian) + datos
+      const be24 = p => s[p] << 16 | s[p+1] << 8 | s[p+2], found = {};
+      for (let p = m + 5 + be24(m + 2); p < s.length;) {
+        let z = p; while (z < s.length && s[z] && z - p < 24) z++;
+        if (z === p || s[z] !== 0) break;
+        const n = be24(z + 1); found[text(s, p, z - p)] = [z + 4, n]; p = z + 4 + n;
+      }
+      if (!found.wram || !found.vram) return null;
+      const out = [D("WRAM", "WRAM · RAM principal", ...found.wram, "main")];
+      if (found.hram && found.hram[1] === 512) out.push(D("HRAM", "HRAM · RAM rápida", found.hram[0] + 384, 127, "bus"), D("OAM", "OAM · sprites", found.hram[0], 160, "bus"));
+      if (found.sram && found.sram[1]) out.push(D("SRAM", "SRAM · RAM del cartucho", ...found.sram, "bus"));
+      out.push(D("VRAM", "VRAM · gráficos y mapas (en juegos GB clásicos solo cuenta la mitad)", ...found.vram, "bus"));
+      if (found.bgp) out.push(D("BGPAL", "BGPAL · paletas de fondo (solo juegos de Game Boy Color)", ...found.bgp));
+      if (found.objp) out.push(D("OBJPAL", "OBJPAL · paletas de sprites (solo juegos de Game Boy Color)", ...found.objp));
+      if (found.waveram) out.push(D("WAVERAM", "WAVERAM · audio", ...found.waveram));
+      return out;
+    },
+    gba(s, m, len) { // mGBA: estructura GBASerializedState
+      if (len < 0x61000 || (le32(s, m) >>> 8) !== 0x010000) return null;
+      return [D("EWRAM", "EWRAM · RAM principal", m + 0x21000, 0x40000, "main"), D("IWRAM", "IWRAM · RAM rápida", m + 0x19000, 0x8000, "bus"),
+        D("VRAM", "VRAM · gráficos y mapas", m + 0x1000, 0x18000, "bus"), D("PALRAM", "PALRAM · paletas", m + 0x800, 0x400, "bus"), D("OAM", "OAM · sprites", m + 0xC00, 0x400, "bus")];
+    },
+    segaMD(s, m, len) { // Genesis Plus GX en modo Mega Drive
+      if (text(s, m, 10) !== "GENPLUS-GX" || len < 140581) return null;
+      return [D("68KRAM", "68K RAM · RAM principal", m + 16, 0x10000, "main"), D("Z80RAM", "Z80 RAM · audio", m + 65552, 0x2000, "bus"),
+        D("VRAM", "VRAM · gráficos y mapas", m + 74789, 0x10000), D("CRAM", "CRAM · paletas", m + 140325, 0x80),
+        D("VSRAM", "VSRAM · scroll vertical", m + 140453, 0x80), D("SAT", "SAT · caché de sprites", m + 73765, 0x400)];
+    },
+    psx(s, m, len) { // PCSX ReARMed
+      const ram = m + 36901, hw = ram + 0x280000, gpu = hw + 0x10000 + 792, vram = gpu + 1032, spu = vram + 0x100000 + 4;
+      if (text(s, m, 8) !== "STv4 PCS" || spu + 528 + 0x80000 > m + len || le32(s, gpu) !== 1 || text(s, spu, 5) !== "PBOSS") return null;
+      return [D("MAINRAM", "MainRAM · RAM principal", ram, 0x200000, "main"), D("SCRATCH", "Scratchpad · RAM rápida", hw, 0x400, "bus"),
+        D("VRAM", "GPU RAM (VRAM) · imagen y texturas", vram, 0x100000), D("SPURAM", "SPU RAM · audio", spu + 528, 0x80000)];
+    },
+    n64(s, m, len) { // Mupen64Plus-Next: formato M64+SAVE
+      const ram = m + 444, sp = ram + 0x800000;
+      if (text(s, m, 8) !== "M64+SAVE" || len < 444 + 0x800000 + 0x2000) return null;
+      return [D("RDRAM", "RDRAM · primeros 4 MB", ram, 0x400000, "main"), D("RDRAM2", "RDRAM · 4 a 8 MB (Expansion Pak)", ram + 0x400000, 0x400000, "bus"),
+        D("DMEM", "RSP DMEM · datos del RSP", sp, 0x1000, "bus"), D("IMEM", "RSP IMEM · código del RSP", sp + 0x1000, 0x1000, "bus")];
+    }
+  };
+  // null si ese núcleo no tiene mapa o el savestate no tiene el formato esperado
+  function memoryMap(s, core) {
+    if (!MAPS[core]) return null;
+    const [a, b] = domain(s), map = MAPS[core](s, a, b - a);
+    const ok = map && map.filter(d => d.n >= 16 && d.a >= a && d.a + d.n <= b);
+    return ok && ok.length ? ok : null;
+  }
+  // ranges: [[desde%, hasta%], ...] o {core, ids} -> [[inicio, fin]] en bytes
   function domains(s, ranges) {
+    if (!Array.isArray(ranges)) return (memoryMap(s, ranges.core) || []).filter(d => ranges.ids.includes(d.id)).map(d => [d.a, d.a + d.n]);
     const [a, b] = domain(s), len = b - a;
     const at = x => a + (Math.floor(len * x / 100) & ~7); // múltiplo de 8 para no romper la alineación
     return ranges.map(([x, y]) => [at(x), at(y)]).filter(d => d[1] - d[0] >= 64);
@@ -166,6 +252,6 @@ const RTC = (() => {
     return layer.map(u => u.source === "value" ? {...u, value: randomBytes(u.n)}
       : u.src !== u.a && ds.length ? {...u, src: target(ds, u.n, u.a % u.n)} : {...u});
   }
-  return {domain, domains, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
+  return {domain, domains, memoryMap, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
 })();
 if (typeof module !== "undefined") module.exports = RTC;
