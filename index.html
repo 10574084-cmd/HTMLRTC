@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RTC Web Launcher (no oficial)</title>
+<style>
+:root{--bg:#1b1b20;--panel:#26262e;--line:#3d3d4a;--text:#eee;--dim:#a5a5b5;--acc:#e0a526}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,sans-serif}
+header{background:#111115;border-bottom:3px solid var(--acc);padding:12px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:18px;margin:0}header small,.dim{color:var(--dim)}
+main{max-width:1200px;margin:auto;padding:16px}
+button,select,input{font:inherit;color:var(--text);background:#32323d;border:1px solid var(--line);border-radius:4px;padding:8px 12px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button:disabled{opacity:.4;cursor:default}
+.big{background:var(--acc);color:#111;font-weight:700}
+.launch{display:grid;grid-template-columns:220px 1fr;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.grid button{height:90px;font-weight:700}.grid span{display:block;font-weight:400;font-size:12px;color:var(--dim)}
+#drop{border:2px dashed var(--line);border-radius:6px;padding:36px 12px;text-align:center;margin:12px 0}
+#drop.over{border-color:var(--acc)}
+.play{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px}
+#stage{height:70vh;min-height:320px;background:#000}
+label{display:block;margin:10px 0 4px;color:var(--dim);font-size:13px}
+.card select,.card input:not([type=checkbox]){width:100%}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.row>*{flex:1}
+#fab{position:fixed;right:14px;bottom:14px;z-index:99999;padding:16px 20px;border-radius:40px;box-shadow:0 3px 12px #000a;display:none}
+@media(max-width:800px){.launch,.play{grid-template-columns:1fr}#stage{height:52vh}body.playing #fab{display:block}body.playing main{padding-bottom:90px}}
+</style>
+</head>
+<body>
+<header><h1>⚡ RTC Web Launcher</h1><small>Proyecto fan, no oficial · inspirado en RTCV</small></header>
+<main>
+<section id="s-home" class="launch">
+  <div class="card"><button class="big" id="go" style="width:100%">▶ Abrir Corruptor</button><p class="dim">Versión web 1.0</p></div>
+  <div class="card"><h2 style="margin-top:0">Real-Time Corruptor, en el navegador</h2>
+  <p>1. Elige un emulador. 2. Carga tu juego. 3. Corrompe.</p>
+  <p class="dim">Necesitas internet: los emuladores (EmulatorJS) se descargan al jugar. Tu juego no se sube desde este archivo. Usa copias de juegos que tengas legalmente.</p></div>
+</section>
+<section id="s-emu" hidden><h2>¿Qué quieres emular?</h2><div class="grid" id="emus"></div></section>
+<section id="s-rom" class="card" hidden>
+  <h2 id="romTitle" style="margin-top:0"></h2>
+  <div id="drop"><p>Arrastra tu juego aquí o selecciónalo</p><input type="file" id="rom"></div>
+  <p>Formatos: <b id="formats"></b></p><p class="dim" id="note"></p>
+  <div id="biosBox"><label for="bios" id="biosLabel"></label><input type="file" id="bios"></div>
+  <p id="romMsg" role="alert"></p>
+  <div class="row"><button id="back">← Cambiar emulador</button><button class="big" id="start" disabled>Iniciar juego</button></div>
+</section>
+<section id="s-play" class="play" hidden>
+  <div><div id="stage"><div id="game"></div></div><p id="status" role="status">Pulsa el botón de inicio del emulador.</p></div>
+  <div class="card">
+    <label for="engine">Engine</label><select id="engine"></select><p class="dim" id="engineHelp"></p>
+    <label for="intensity">Intensidad (unidades por corrupción)</label><input id="intensity" type="number" min="1" max="5000" value="20">
+    <label for="precision">Precisión</label><select id="precision"><option value="1">8 bits</option><option value="2">16 bits</option><option value="4">32 bits</option></select>
+    <div id="nmBox"><label for="nmType">Tipo de Nightmare</label><select id="nmType"><option value="random">RANDOM</option><option value="tilt">TILT (+1 / −1)</option><option value="randomtilt">RANDOMTILT</option></select></div>
+    <div id="vecBox" hidden><label for="vecList">Lista de Vector</label><select id="vecList"><option value="one">Alrededor de 1.0</option><option value="whole">Enteros en float</option><option value="any">Cualquier valor distinto de cero</option></select></div>
+    <label for="from">Zona del estado: desde (%)</label><input id="from" type="number" min="0" max="99" value="10">
+    <label for="to">hasta (%)</label><input id="to" type="number" min="1" max="100" value="90">
+    <label for="delay">Refresco de engines continuos / retraso de Distortion (ms)</label><input id="delay" type="number" min="100" max="10000" value="500">
+    <div class="row"><button class="big" id="blast">💥 CORROMPER</button></div>
+    <div class="row"><button id="auto">Auto: apagado</button><button id="undo">↩ Deshacer</button></div>
+    <div class="row"><button id="stop">Detener efectos (<span id="count">0</span>)</button></div>
+    <div class="row"><button id="save">Guardar punto sano</button><button id="load" disabled>Cargar punto sano</button></div>
+    <div class="row"><button id="bind"></button><button id="exit">Cambiar juego</button></div>
+    <p class="dim">Si el juego se congela, es normal al corromper: prueba Deshacer, carga el punto sano o usa Cambiar juego. Baja la intensidad o reduce la zona.</p>
+  </div>
+</section>
+</main>
+<button id="fab" class="big">💥 CORROMPER</button>
+<script id="engines">
+const RTC = (() => {
+  const rnd = n => Math.floor(Math.random() * n);
+  // Localiza el bloque de memoria del savestate de RetroArch para no romper las cabeceras
+  function domain(s) {
+    if (String.fromCharCode(...s.subarray(0, 7)) === "RASTATE") {
+      let p = 8;
+      while (p + 8 <= s.length) {
+        const tag = String.fromCharCode(...s.subarray(p, p + 4));
+        const len = (s[p+4] | s[p+5] << 8 | s[p+6] << 16 | s[p+7] << 24) >>> 0;
+        if (tag === "MEM ") return [p + 8, Math.min(s.length, p + 8 + len)];
+        p += 8 + ((len + 7) & ~7);
+      }
+    }
+    return [0, s.length];
+  }
+  function address(s, o) {
+    const [a, b] = domain(s), len = b - a;
+    const lo = Math.ceil(len * o.from / 100 / o.size), hi = Math.floor(len * o.to / 100 / o.size);
+    if (hi <= lo) throw new Error("La zona elegida es demasiado pequeña");
+    return a + (lo + rnd(hi - lo)) * o.size;
+  }
+  const read = (s, a, n) => Array.from(s.subarray(a, a + n));
+  const randomBytes = n => Array.from({length: n}, () => rnd(256));
+  function tilt(v, d) { // suma o resta 1 con acarreo (little endian)
+    const r = v.slice();
+    for (let i = 0; i < r.length; i++) { const x = r[i] + d; r[i] = x & 255; if (x >= 0 && x <= 255) break; }
+    return r;
+  }
+  const floatBytes = f => Array.from(new Uint8Array(new Float32Array([f]).buffer));
+  const LISTS = { one: [0.5, 0.99, 1, 1.01, 1.5, 2, -1], whole: [1,2,4,8,16,32,64,128,256,-1,-2] };
+  function nightmare(s, o) {
+    for (let i = 0; i < o.intensity; i++) {
+      const a = address(s, o);
+      let t = o.nmType;
+      if (t === "randomtilt") t = ["random", "tilt"][rnd(2)];
+      s.set(t === "random" ? randomBytes(o.size) : tilt(read(s, a, o.size), rnd(2) ? 1 : -1), a);
+    }
+    return [];
+  }
+  function vector(s, o) {
+    const opt = {...o, size: 4}, values = LISTS[o.vecList] || LISTS.whole.concat(LISTS.one);
+    const keys = new Set(values.map(f => floatBytes(f).join()));
+    let done = 0;
+    for (let tries = 0; done < o.intensity && tries < 200000; tries++) {
+      const a = address(s, opt), v = read(s, a, 4);
+      if (o.vecList === "any" ? v.some(x => x) : keys.has(v.join())) { s.set(floatBytes(values[rnd(values.length)]), a); done++; }
+    }
+    return [];
+  }
+  function make(engine, s, o) {
+    return Array.from({length: o.intensity}, () => {
+      const a = address(s, o);
+      if (engine === "hellgenie") return {a, v: randomBytes(o.size)};
+      if (engine === "freeze") return {a, v: read(s, a, o.size)};
+      if (engine === "distortion") return {a, v: read(s, a, o.size), once: true, due: Date.now() + o.delay};
+      return {a, src: address(s, o), n: o.size}; // pipe
+    });
+  }
+  function blast(engine, s, o) {
+    if (engine === "nightmare") return nightmare(s, o);
+    if (engine === "vector") return vector(s, o);
+    return make(engine, s, o);
+  }
+  // Aplica las unidades activas y devuelve las que siguen vivas
+  function step(s, units, now) {
+    return units.filter(u => {
+      if (u.once && now < u.due) return true;
+      const v = u.src === undefined ? u.v : read(s, u.src, u.n);
+      if (u.a + v.length <= s.length) s.set(v, u.a);
+      return !u.once;
+    });
+  }
+  return {domain, blast, step};
+})();
+</script>
+<script>
+const CDN = window.RTC_CDN || "https://cdn.emulatorjs.org/4.2.3/data/";
+const SYS = [
+ ["NES","nes",".nes .fds .unf .unif .zip"],
+ ["Super Nintendo","snes",".sfc .smc .fig .swc .zip"],
+ ["Game Boy / Color","gb",".gb .gbc .zip"],
+ ["Game Boy Advance","gba",".gba .zip"],
+ ["Sega Genesis","segaMD",".md .gen .smd .bin .zip"],
+ ["Nintendo 64","n64",".z64 .n64 .v64 .zip","Es pesado: los engines continuos pueden dar tirones."],
+ ["PlayStation 1","psx",".chd .pbp .bin .iso .zip","Conviene usar .chd o .pbp (un solo archivo). La BIOS es opcional, pero algunos juegos la necesitan.","BIOS de PS1 (opcional)"],
+ ["MAME","mame",".zip","Usa romsets compatibles con MAME 2003-Plus y no cambies el nombre del .zip. No todos los juegos funcionan."],
+ ["Neo Geo","arcade",".zip","Usa romsets compatibles con FinalBurn Neo sin renombrarlos. Normalmente necesitas neogeo.zip como BIOS.","BIOS: neogeo.zip"]
+];
+const HELP = {
+ nightmare:"Escribe valores aleatorios o suma/resta 1, una sola vez.",
+ hellgenie:"Crea trucos aleatorios que fuerzan el mismo valor una y otra vez.",
+ distortion:"Guarda valores y los reinyecta tras el retraso elegido.",
+ freeze:"Congela los valores actuales de direcciones aleatorias.",
+ pipe:"Copia continuamente una dirección sobre otra.",
+ vector:"Busca valores float de 32 bits y los cambia por otros de la lista. Rinde más en N64 y PS1."
+};
+const $ = id => document.getElementById(id);
+let sys, units = [], history = [], safe = null, timer = null, autoTimer = null, ready = false, binding = false;
+const held = new Set();
+let combo = ["Tab","KeyQ"];
+try { const c = JSON.parse(localStorage.getItem("rtcCombo")); if (Array.isArray(c) && c.length) combo = c; } catch {}
+const comboName = () => combo.map(k => k.replace(/^Key|^Digit/, "")).join(" + ");
+const showBind = () => $("bind").textContent = "Tecla: " + comboName();
+showBind();
+const show = id => ["s-home","s-emu","s-rom","s-play"].forEach(s => $(s).hidden = s !== id);
+$("go").onclick = () => show("s-emu");
+$("back").onclick = () => show("s-emu");
+SYS.forEach(s => {
+  const b = document.createElement("button");
+  b.innerHTML = s[0] + "<span>" + s[2] + "</span>";
+  b.onclick = () => {
+    sys = s; $("romTitle").textContent = "Pon un juego de " + s[0];
+    $("formats").textContent = s[2]; $("note").textContent = s[3] || "";
+    $("rom").value = $("bios").value = ""; $("rom").accept = s[2].split(" ").join(",");
+    $("biosBox").hidden = !s[4]; $("biosLabel").textContent = s[4] || "";
+    $("start").disabled = true; $("romMsg").textContent = ""; picked = null; show("s-rom");
+  };
+  $("emus").append(b);
+});
+let picked = null;
+function pick(f) {
+  const ok = f && sys[2].split(" ").some(x => f.name.toLowerCase().endsWith(x));
+  picked = ok ? f : null; $("start").disabled = !ok;
+  $("romMsg").textContent = ok ? "✔ " + f.name : f ? "Ese formato no es válido para " + sys[0] : "";
+}
+$("rom").onchange = e => pick(e.target.files[0]);
+const drop = $("drop");
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); pick(e.dataTransfer.files[0]); };
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => e.preventDefault());
+const status = t => $("status").textContent = t;
+$("start").onclick = () => {
+  show("s-play"); document.body.classList.add("playing");
+  Object.assign(window, {EJS_player:"#game", EJS_core:sys[1], EJS_gameUrl:picked,
+    EJS_gameName:picked.name.replace(/\.[^.]+$/, ""), EJS_pathtodata:CDN, EJS_language:"es-ES",
+    EJS_biosUrl: sys[4] && $("bios").files[0] || "",
+    EJS_onGameStart: () => { ready = true; status("Juego en marcha. Corrompe con " + comboName() + " o con el botón."); }});
+  const sc = document.createElement("script"); sc.src = CDN + "loader.js";
+  sc.onerror = () => status("No se pudo descargar el emulador. Revisa tu internet y recarga la página.");
+  document.body.append(sc);
+};
+$("exit").onclick = () => location.reload();
+const gm = () => window.EJS_emulator.gameManager;
+function opts() {
+  const num = (id, min, max) => Math.min(max, Math.max(min, Math.floor(+$(id).value) || min));
+  const o = {intensity:num("intensity",1,5000), size:+$("precision").value, from:num("from",0,99), to:num("to",1,100),
+    delay:num("delay",100,10000), nmType:$("nmType").value, vecList:$("vecList").value};
+  if (o.to <= o.from) throw new Error("'Hasta' debe ser mayor que 'desde'");
+  return o;
+}
+function guard(fn) {
+  if (!ready) return status("Primero inicia el juego.");
+  try { fn(); } catch (e) { console.error(e); status("Error: " + (e.message || e)); }
+}
+const refresh = () => $("count").textContent = units.length;
+function stopEffects() { units = []; clearInterval(timer); timer = null; refresh(); }
+function tick() {
+  try {
+    const now = Date.now();
+    if (!units.some(u => !u.once || now >= u.due)) return;
+    const s = gm().getState(); units = RTC.step(s, units, now); gm().loadState(s); refresh();
+    if (!units.length) stopEffects();
+  } catch (e) { stopEffects(); status("Efectos detenidos: " + (e.message || e)); }
+}
+function corrupt() {
+  guard(() => {
+    const o = opts(), engine = $("engine").value, s = gm().getState();
+    history.push(s.slice()); if (history.length > 5) history.shift();
+    const added = RTC.blast(engine, s, o);
+    if (engine === "nightmare" || engine === "vector") gm().loadState(s);
+    units = units.concat(added).slice(-10000); refresh();
+    if (units.length) { clearInterval(timer); timer = setInterval(tick, o.delay); }
+    status("💥 Corrompido con " + $("engine").selectedOptions[0].text);
+  });
+}
+function stopAuto() { clearInterval(autoTimer); autoTimer = null; $("auto").textContent = "Auto: apagado"; }
+$("blast").onclick = $("fab").onclick = corrupt;
+$("auto").onclick = () => {
+  if (autoTimer) return stopAuto();
+  if (!ready) return status("Primero inicia el juego.");
+  autoTimer = setInterval(corrupt, 2000); $("auto").textContent = "Auto: cada 2 s";
+};
+$("stop").onclick = () => { stopAuto(); stopEffects(); };
+$("undo").onclick = () => guard(() => {
+  if (!history.length) return status("No hay nada que deshacer.");
+  stopAuto(); stopEffects(); gm().loadState(history.pop()); status("Deshecho.");
+});
+$("save").onclick = () => guard(() => { safe = gm().getState(); $("load").disabled = false; status("Punto sano guardado."); });
+$("load").onclick = () => guard(() => { stopAuto(); stopEffects(); gm().loadState(safe); status("Punto sano cargado."); });
+Object.entries({nightmare:"Nightmare",hellgenie:"Hellgenie",distortion:"Distortion",freeze:"Freeze",pipe:"Pipe",vector:"Vector"})
+  .forEach(([v, t]) => $("engine").add(new Option(t, v)));
+$("engine").onchange = () => {
+  const e = $("engine").value; $("engineHelp").textContent = HELP[e];
+  $("nmBox").hidden = e !== "nightmare"; $("vecBox").hidden = e !== "vector"; $("precision").disabled = e === "vector";
+};
+$("engine").onchange();
+// Combinación de teclas (Tab + Q por defecto)
+let recorded = [];
+$("bind").onclick = () => { binding = true; recorded = []; held.clear(); $("bind").textContent = "Pulsa tu combinación y suelta…"; $("bind").blur(); };
+addEventListener("keydown", e => {
+  if ($("s-play").hidden) return;
+  held.add(e.code);
+  if (binding) { e.preventDefault(); e.stopImmediatePropagation(); if (!recorded.includes(e.code)) recorded.push(e.code); return; }
+  const match = combo.includes(e.code) && combo.every(k => held.has(k));
+  if (combo.includes("Tab") && e.code === "Tab") e.preventDefault();
+  if (match) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) corrupt(); }
+}, true);
+addEventListener("keyup", e => {
+  held.delete(e.code);
+  if (binding && recorded.length) {
+    binding = false; combo = recorded; showBind();
+    try { localStorage.setItem("rtcCombo", JSON.stringify(combo)); } catch {}
+  }
+}, true);
+addEventListener("blur", () => held.clear());
+</script>
+</body>
+</html>
