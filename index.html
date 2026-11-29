@@ -36,7 +36,7 @@ label{display:block;margin:10px 0 4px;color:var(--dim);font-size:13px}
   <div class="card"><button class="big" id="go" style="width:100%">▶ Abrir Corruptor</button><p class="dim">Versión web 1.0</p></div>
   <div class="card"><h2 style="margin-top:0">Real-Time Corruptor, en el navegador</h2>
   <p>1. Elige un emulador. 2. Carga tu juego. 3. Corrompe.</p>
-  <p class="dim">Necesitas internet: los emuladores (EmulatorJS) se descargan al jugar. Tu juego no se sube desde este archivo. Usa copias de juegos que tengas legalmente.</p></div>
+  <p class="dim">Los emuladores (EmulatorJS) se descargan al jugar. Tu juego no se sube desde este archivo. Usa copias de juegos que tengas legalmente.</p></div>
 </section>
 <section id="s-emu" hidden><h2>¿Qué quieres emular?</h2><div class="grid" id="emus"></div></section>
 <section id="s-rom" class="card" hidden>
@@ -145,7 +145,8 @@ const RTC = (() => {
 })();
 </script>
 <script>
-const CDN = window.RTC_CDN || "https://cdn.emulatorjs.org/4.2.3/data/";
+// Primero los emuladores incluidos en este sitio; el CDN queda de respaldo
+const SOURCES = [new URL("data/", location.href).href, "https://cdn.emulatorjs.org/4.2.3/data/"];
 const SYS = [
  ["NES","nes",".nes .fds .unf .unif .zip"],
  ["Super Nintendo","snes",".sfc .smc .fig .swc .zip"],
@@ -205,13 +206,21 @@ const status = t => $("status").textContent = t;
 $("start").onclick = () => {
   show("s-play"); document.body.classList.add("playing");
   Object.assign(window, {EJS_player:"#game", EJS_core:sys[1], EJS_gameUrl:picked,
-    EJS_gameName:picked.name.replace(/\.[^.]+$/, ""), EJS_pathtodata:CDN, EJS_language:"es-ES",
+    EJS_gameName:picked.name.replace(/\.[^.]+$/, ""), EJS_language:"es-ES", EJS_disableAutoLang:false,
     EJS_biosUrl: sys[4] && $("bios").files[0] || "",
     EJS_onGameStart: () => { ready = true; status("Juego en marcha. Corrompe con " + comboName() + " o con el botón."); }});
-  const sc = document.createElement("script"); sc.src = CDN + "loader.js";
-  sc.onerror = () => status("No se pudo descargar el emulador. Revisa tu internet y recarga la página.");
-  document.body.append(sc);
+  loadEmulator(0);
 };
+function loadEmulator(i) {
+  if (i >= SOURCES.length) return status("No se pudo descargar el emulador. Falló: " + SOURCES.join(" y ") + "loader.js");
+  const local = SOURCES[i].startsWith(location.protocol) && location.protocol !== "file:";
+  window.EJS_pathtodata = SOURCES[i];
+  // La copia de npm no trae archivos minificados: se cargan los archivos fuente
+  window.EJS_DEBUG_XX = local;
+  const sc = document.createElement("script"); sc.src = SOURCES[i] + "loader.js";
+  sc.onerror = () => { sc.remove(); loadEmulator(i + 1); };
+  document.body.append(sc);
+}
 $("exit").onclick = () => location.reload();
 const gm = () => window.EJS_emulator.gameManager;
 function opts() {

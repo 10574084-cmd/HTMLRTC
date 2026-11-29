@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Preparar sitio
-        run: mkdir _site && cp index.html _site/
+        run: bash scripts/build.sh
       - uses: actions/configure-pages@v5
         with:
           enablement: true
