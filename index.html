@@ -48,7 +48,7 @@ input[type=range]{width:100%;padding:0;background:transparent}
 .engine p{margin:0 0 8px;color:var(--dim)}
 #sos{width:100%;background:#a32620;font-weight:700;margin-top:6px;position:relative;z-index:99999}
 #slots{flex-wrap:nowrap}#slots button{min-width:0;padding:5px 0}
-#blast2,#rec{background:var(--l);font-weight:700;min-height:36px}#rec.on{background:#a32620}#recLink{color:#fff;display:inline-block;margin-top:6px}
+#blast2,#rec{background:var(--l);font-weight:700;min-height:36px}#rec.on{background:#a32620}#clipLink,#recLink{color:#fff;display:inline-block;margin-top:6px}
 .key{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;margin:4px 0}.key label{justify-content:flex-start;margin:0}.key button{min-width:36px}.key button:first-of-type{min-width:110px}.key.off{opacity:.55}
 @media(max-width:1000px){.work{grid-template-columns:1fr}.gamecol{order:-1}}
 @media(max-width:640px){#core{grid-template-columns:1fr;align-content:start}nav{flex-direction:row;flex-wrap:wrap}nav button{flex:1 1 30%;text-align:center;font-size:12px}#logo{flex-basis:100%;height:40px}nav .sep,nav small{display:none}#gp{flex-basis:100%}#stage{height:48vh}}
@@ -63,6 +63,9 @@ input[type=range]{width:100%;padding:0;background:transparent}
   <button id="nEngine" data-view="engine">⚙ Engine Config</button>
   <button id="nGH" data-view="gh">🌾 Glitch Harvester</button>
   <button id="nSP" data-view="sp">📦 Stockpile Player</button>
+  <button data-view="finder">🔎 Buscador de zonas</button>
+  <button data-view="presets">⭐ Presets</button>
+  <button data-view="chaos">🎲 Modo caos</button>
   <span class="sep"></span>
   <button id="blast">💥 Manual Blast</button>
   <button id="auto">▶ Start Auto-Corrupt</button>
@@ -119,7 +122,7 @@ input[type=range]{width:100%;padding:0;background:transparent}
   <div class="tile"><div class="ttl">Memory Domains</div><div id="domainBox"></div>
     <div class="row"><button id="domAll">Select all</button><button id="domNone">Unselect all</button></div>
     <p class="dim">Tramos del savestate, no los dominios reales de cada consola.</p>
-    <label>Rango propio <input type="checkbox" id="useCustom" checked></label><label>Desde % <input type="number" id="from" min="0" max="99" value="10"></label><label>Hasta % <input type="number" id="to" min="1" max="100" value="90"></label></div>
+    <label>Rango propio <input type="checkbox" id="useCustom" checked></label><label>Desde % <input type="number" id="from" min="0" max="99.99" step="any" value="10"></label><label>Hasta % <input type="number" id="to" min="0.01" max="100" step="any" value="90"></label></div>
   <div class="tile"><div class="ttl">Listas (formato RTCV)</div><p class="dim">Carga archivos .txt de listas: un valor hexadecimal por línea. Aparecen en Vector, Cluster y Custom.</p><input type="file" id="listFile" accept=".txt" multiple style="max-width:100%"></div>
  </div>
  <div id="v-gh" class="cols" hidden>
@@ -132,6 +135,28 @@ input[type=range]{width:100%;padding:0;background:transparent}
     <div class="row"><button id="stockSave">Save</button><button id="stockLoad">Load</button><button id="stockClear">Clear stockpile</button></div></div>
  </div>
  <div id="v-sp" class="tile" hidden><div class="ttl">Stockpile Player</div><button id="spLoad">Load</button><select id="spList" class="list" size="10" aria-label="Stockpile Player" style="margin-top:6px"></select><div class="row"><button id="spPrev">Previous</button><button id="spNext">Next</button></div><input type="file" id="stockFile" accept=".json" hidden></div>
+ <div id="v-finder" class="tile" hidden><div class="ttl">Buscador de zonas</div>
+  <p class="dim">Prueba el juego por tramos con tu engine y tus parámetros. Cada prueba parte del mismo punto: entra primero a la carrera o nivel con el juego sano.</p>
+  <label>Desde % <input type="number" id="fFrom" min="0" max="99" step="any" value="0"></label><label>Hasta % <input type="number" id="fTo" min="1" max="100" step="any" value="100"></label><label>Número de tramos <input type="number" id="fCount" min="2" max="64" value="16"></label>
+  <div class="row"><button id="fStart">Nueva búsqueda desde aquí</button><button id="fResume">Continuar con este punto</button></div>
+  <p id="fNow" role="status"></p>
+  <div class="row"><button id="fTest">▶ Probar / repetir tramo</button></div>
+  <div class="row"><button id="fGood">✅ Se ve genial</button><button id="fNone">➖ No pasó nada</button><button id="fCrash">💀 Crasheó</button></div>
+  <select id="fList" class="list" size="9" aria-label="Tramos probados" style="margin-top:6px"></select>
+  <div class="row"><button id="fUse">Usar esta zona</button><button id="fSplit">Dividir en 4</button><button id="fPreset">Guardar como preset</button></div>
+  <p class="dim">"Crasheó" reinicia el emulador y regresa al punto de la búsqueda. Si se congela toda la página, recárgala, usa Recuperar último juego y marca el tramo.</p></div>
+ <div id="v-presets" class="tile" hidden><div class="ttl">Presets de este juego</div>
+  <p class="dim" id="pGame"></p><label>Nombre <input id="pName" maxlength="60" placeholder="Mario Kart 64: modelos locos"></label>
+  <div class="row"><button id="pSave">Guardar configuración actual</button></div>
+  <select id="pList" class="list" size="9" aria-label="Presets" style="margin-top:6px"></select>
+  <div class="row"><button id="pApply">Aplicar</button><button id="pDelete">Borrar</button></div>
+  <div class="row"><button id="pExport">Compartir (descargar)</button><button id="pImport">Importar archivo</button></div><input type="file" id="pFile" accept=".json" hidden></div>
+ <div id="v-chaos" class="tile" hidden><div class="ttl">Modo caos</div>
+  <p class="dim">Cada cierto tiempo elige un engine y una intensidad al azar dentro de tus límites, y corrompe.</p>
+  <label>Cada cuántos segundos <input type="number" id="cEvery" min="2" max="600" value="8"></label><label>Intensidad mínima <input type="number" id="cMin" min="1" max="65535" value="1"></label><label>Intensidad máxima <input type="number" id="cMax" min="1" max="65535" value="30"></label>
+  <label><span>Quitar efectos continuos antes de cada cambio</span><input type="checkbox" id="cClear" checked></label>
+  <h3>Engines permitidos</h3><div id="cEngines"></div>
+  <div class="row"><button id="cToggle">🎲 Iniciar modo caos</button></div><p id="cInfo" role="status"></p></div>
  <div id="v-settings" class="tile" hidden><div class="ttl">Settings and tools</div><div class="row"><button id="undo">↩ Deshacer último blast</button></div><div class="row"><button id="save">Guardar punto sano</button><button id="load" disabled>Cargar punto sano</button></div><div class="row"><button id="exit">Cambiar juego</button></div>
   <h3 style="margin-top:16px">Atajos de teclado</h3><label style="justify-content:flex-start"><input type="checkbox" id="keysOn" checked> Activar todos los atajos</label>
   <p class="dim">Desmarca un atajo para desactivarlo. Pulsa su tecla para cambiarlo (Esc cancela).</p><div id="keyList"></div>
@@ -139,7 +164,9 @@ input[type=range]{width:100%;padding:0;background:transparent}
 </div>
 <div class="gamecol tile"><div class="ttl">Emulator</div><div id="stage"><div id="game"></div></div><p id="status" role="status">Pulsa el botón de inicio del emulador.</p>
   <div class="row"><button id="blast2">💥 CORROMPER</button><button id="rec">⏺ GRABAR CORRUPCIONES</button></div>
-  <p id="recInfo" hidden></p><a id="recLink" hidden>⬇ Descargar última grabación</a><button id="sos">🚨 EMERGENCIA: reiniciar emulador</button></div>
+  <p id="recInfo" hidden></p><a id="recLink" hidden>⬇ Descargar última grabación</a>
+  <div class="row"><label style="justify-content:flex-start"><input type="checkbox" id="clipOn"> Clip de los últimos 30 s</label><button id="clipSave" disabled>💾 Guardar clip</button></div>
+  <p id="clipInfo" class="dim" hidden></p><a id="clipLink" hidden>⬇ Descargar clip</a><button id="sos">🚨 EMERGENCIA: reiniciar emulador</button></div>
 </div></section>
 </main>
 </div>
@@ -187,12 +214,14 @@ $("go").onclick = () => show("s-emu");
 $("back").onclick = () => show("s-emu");
 $("logo").onclick = () => { if ($("s-play").hidden) show("s-home"); else view("engine"); };
 function view(name) {
-  ["engine","gh","sp","settings"].forEach(v => $("v-" + v).hidden = v !== name);
+  ["engine","gh","sp","finder","presets","chaos","settings"].forEach(v => $("v-" + v).hidden = v !== name);
   document.querySelectorAll("nav [data-view]").forEach(b => b.classList.toggle("on", b.dataset.view === name));
 }
 document.querySelectorAll("nav [data-view]").forEach(b => b.onclick = () => {
   if ($("s-play").hidden) { show("s-emu"); return; }
   view(b.dataset.view);
+  if (b.dataset.view === "presets") renderPresets();
+  if (b.dataset.view === "finder") renderFinder();
 });
 view("engine");
 
@@ -275,7 +304,7 @@ function opts() {
   num("maxInfinite",1,2000); num("chunkSize",2,64); num("modifier",1,63); num("delay",0,65535); num("lifetime",0,65535); num("tilt",-1000000,1000000);
   for (const id of ["min","max"]) if (!/^\d+$/.test(o[id].trim())) throw new Error("Minimum y Maximum Value deben ser números enteros");
   if (o.useCustom) {
-    num("from",0,99); num("to",1,100);
+    for (const [id, lo, hi] of [["from",0,99.99],["to",0.01,100]]) o[id] = Math.min(hi, Math.max(lo, +o[id] || lo));
     if (o.to <= o.from) throw new Error("'Hasta' debe ser mayor que 'Desde'");
     o.ranges = [[o.from, o.to]];
   } else o.ranges = BLOCKS.filter((_, i) => o["dom" + i]);
@@ -297,7 +326,7 @@ function store(mode, fn) {
 }
 let saved = Promise.resolve();
 function remember() {
-  const data = {sys: SYS.indexOf(sys), rom: picked, bios, state: safe || restore || clean, settings: getSettings(), slots, stock, lists: RTC.LISTS};
+  const data = {sys: SYS.indexOf(sys), rom: picked, bios, state: finder?.base || safe || restore || clean, finder, clipOn: $("clipOn").checked, settings: chaosSaved || getSettings(), slots, stock, lists: RTC.LISTS};
   saved = saved.then(() => store("readwrite", s => s.put(data, "last"))).then(() => true, e => { console.warn(e); return false; });
   return saved;
 }
@@ -307,11 +336,14 @@ async function recover() {
   if (!d) return show("s-emu");
   sys = SYS[d.sys]; picked = d.rom; bios = d.bios; restore = d.state;
   Object.assign(RTC.LISTS, d.lists || {}); fillLists(); setSettings(d.settings);
+  finder = d.finder || null; $("clipOn").checked = !!d.clipOn;
   (d.slots || []).forEach((v, i) => slots[i] = v); stock = d.stock || []; renderGH();
   startGame(true);
+  try { const blob = await store("readonly", s => s.get("clip")); if (blob) showClip(blob, "Clip guardado antes de reiniciar."); } catch (e) { console.warn(e); }
 }
 $("start").onclick = () => {
   bios = (sys[4] && $("bios").files[0]) || null;
+  finder = null; store("readwrite", s => s.delete("clip")).catch(() => {});
   startGame(false); remember();
 };
 function startGame(recovering) {
@@ -321,7 +353,7 @@ function startGame(recovering) {
     EJS_biosUrl: bios || "",
     EJS_onGameStart: () => {
       const running = () => status("Juego en marcha." + (keyText("blast") ? " Manual Blast: " + keyText("blast") + " o el botón." : ""));
-      if (!restore) { ready = true; return running(); }
+      if (!restore) { ready = true; syncClip(); return running(); }
       // Espera a que el juego dibuje unos cuadros antes de cargar el estado
       setTimeout(() => {
         ready = true;
@@ -329,6 +361,7 @@ function startGame(recovering) {
           gm().loadState(restore); safe = restore; restore = null; $("load").disabled = false;
           status("Emulador recuperado en tu último punto sano.");
         });
+        renderFinder(); syncClip();
       }, 1500);
     }});
   loadEmulator(0);
@@ -337,6 +370,10 @@ $("sos").onclick = async () => {
   $("sos").disabled = true; stopAuto(); clearUnits();
   // guarda primero el video en curso
   if (recorder) { status("Guardando la grabación…"); await stopRecording(); await new Promise(r => setTimeout(r, 1500)); }
+  try {
+    const blob = clips.length ? await takeClip() : null;
+    await store("readwrite", s => blob ? s.put(blob, "clip") : s.delete("clip"));
+  } catch (e) { console.warn(e); }
   status("Reiniciando el emulador…");
   const ok = await remember();
   if (!ok && !confirm("No se pudo guardar la recuperación. Si reinicias, tendrás que cargar el juego otra vez. ¿Reiniciar?")) { $("sos").disabled = false; return; }
@@ -402,7 +439,7 @@ setInterval(() => {
     units = r.units; if (r.changed) gm().loadState(s); refresh();
   } catch (e) { clearUnits(); stopAuto(); status("Efectos detenidos: " + (e.message || e)); }
 }, 16);
-function stopAuto() { autoOn = false; $("auto").textContent = "▶ Start Auto-Corrupt"; }
+function stopAuto() { stopChaos(); autoOn = false; $("auto").textContent = "▶ Start Auto-Corrupt"; }
 $("blast").onclick = $("blast2").onclick = () => blast();
 $("auto").onclick = () => {
   if (autoOn) return stopAuto();
@@ -536,6 +573,249 @@ store("readonly", s => s.get("last")).then(d => {
   try { auto = sessionStorage.getItem("rtcRecover") === "1"; sessionStorage.removeItem("rtcRecover"); } catch {}
   if (auto) recover();
 }).catch(e => console.warn(e));
+const download = (blob, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+const gameKey = () => sys[1] + "|" + picked.name;
+const readJSON = key => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
+
+// Clip de los últimos 30 s. Un WebM no se puede recortar por el inicio, así que se
+// solapan dos grabadoras que se relevan cada 30 s: la más antigua cubre de 30 a 60 s.
+const CLIP = 30000;
+let clips = [], clipTimer = null, clipBusy = false, clipUrl = null;
+function newClip() {
+  const type = TYPES.find(t => MediaRecorder.isTypeSupported(t));
+  const source = makeStream(window.EJS_emulator.canvas), chunks = [];
+  const rec = new MediaRecorder(source.stream, {mimeType: type, videoBitsPerSecond: 5000000, audioBitsPerSecond: 128000});
+  const c = {rec, chunks, source, start: performance.now()};
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.start(1000); return c;
+}
+function endClip(c) {
+  return new Promise(done => {
+    const finish = () => { c.source.close(); done(c.chunks.length ? new Blob(c.chunks, {type: "video/webm"}) : null); };
+    if (c.rec.state === "inactive") return finish();
+    c.rec.onstop = finish; c.rec.stop();
+  });
+}
+function stopClips() {
+  clearInterval(clipTimer); clipTimer = null; clips.forEach(endClip); clips = [];
+  $("clipSave").disabled = true; $("clipInfo").hidden = true;
+}
+function syncClip() {
+  if (!$("clipOn").checked) return stopClips();
+  if (!ready || clipTimer) return;
+  try {
+    if (!window.MediaRecorder || !TYPES.some(t => MediaRecorder.isTypeSupported(t))) throw new Error("este navegador no graba en WebM");
+    clips = [newClip()];
+    clipTimer = setInterval(() => {
+      if (clipBusy) return;
+      try { clips.push(newClip()); if (clips.length > 2) endClip(clips.shift()); }
+      catch (e) { console.warn(e); stopClips(); $("clipOn").checked = false; status("El clip se detuvo: " + e.message); }
+    }, CLIP);
+    $("clipSave").disabled = false; $("clipInfo").hidden = false;
+    if ($("clipLink").hidden) $("clipInfo").textContent = "Clip activo. Gasta memoria y rendimiento; desmárcalo si va lento.";
+  } catch (e) { $("clipOn").checked = false; status("No se pudo activar el clip: " + e.message); }
+}
+// Devuelve el video de la grabadora más antigua y vuelve a empezar
+async function takeClip() {
+  const oldest = clips.shift(), blob = oldest ? await endClip(oldest) : null;
+  stopClips(); return blob;
+}
+function showClip(blob, message) {
+  if (clipUrl) URL.revokeObjectURL(clipUrl);
+  clipUrl = URL.createObjectURL(blob);
+  const link = $("clipLink"); link.href = clipUrl; link.download = "clip-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".webm"; link.hidden = false;
+  $("clipInfo").hidden = false; $("clipInfo").textContent = message;
+}
+$("clipOn").onchange = () => { syncClip(); if (picked) remember(); };
+$("clipSave").onclick = async () => {
+  if (clipBusy || !clips.length) return status("Activa primero el clip.");
+  clipBusy = true;
+  const blob = await takeClip(); syncClip(); clipBusy = false;
+  if (!blob) return status("El clip todavía está vacío. Espera unos segundos.");
+  showClip(blob, "Clip listo. Si no se descargó, usa el enlace."); $("clipLink").click();
+};
+
+// Presets por juego
+const presets = () => readJSON("rtcPresets");
+const myPresets = () => picked ? presets()[gameKey()] || [] : [];
+const LIST_KEYS = ["limiterList","valueList","clusterList","customValueList","customLimiter"];
+function writePresets(list) {
+  const all = presets(); all[gameKey()] = list;
+  try { localStorage.setItem("rtcPresets", JSON.stringify(all)); return true; }
+  catch { status("No se pudo guardar el preset en este navegador."); return false; }
+}
+function renderPresets() {
+  if (!picked) return;
+  $("pGame").textContent = sys[0] + " · " + picked.name;
+  const i = $("pList").selectedIndex; $("pList").length = 0;
+  myPresets().forEach(x => $("pList").add(new Option(x.name, "")));
+  $("pList").selectedIndex = Math.min(i, $("pList").length - 1);
+}
+function makePreset(name, extra) {
+  const settings = {...(chaosSaved || getSettings()), ...extra}, lists = {};
+  LIST_KEYS.forEach(k => { const n = settings[k], l = RTC.LISTS[n]; if (l) lists[n] = {precision: l.precision, values: l.values}; });
+  return {name, settings, lists};
+}
+function addPreset(preset) {
+  const list = myPresets().filter(x => x.name !== preset.name); list.push(preset);
+  if (writePresets(list)) { renderPresets(); status("Preset guardado: " + preset.name); }
+}
+function usePreset(x) {
+  stopAuto(); clearUnits();
+  Object.entries(x.lists || {}).forEach(([n, l]) => RTC.LISTS[n] = {precision: l.precision, values: l.values, keys: new Set(l.values.map(v => v.join()))});
+  fillLists(); setSettings(x.settings); status("Preset aplicado: " + x.name + ". Pulsa Manual Blast.");
+}
+// Solo acepta datos con la forma esperada de un preset
+function checkPreset(x) {
+  if (!x || typeof x.name !== "string" || typeof x.settings !== "object" || !x.settings) throw new Error("preset no válido");
+  const settings = {};
+  SETTINGS.forEach(k => { if (["string","number","boolean"].includes(typeof x.settings[k])) settings[k] = x.settings[k]; });
+  if (settings.engine && !NAMES[settings.engine]) throw new Error("engine desconocido");
+  const lists = {};
+  Object.entries(x.lists || {}).forEach(([n, l]) => {
+    if (!l || ![1,2,4,8].includes(l.precision) || !Array.isArray(l.values) || !l.values.length || !l.values.every(v => Array.isArray(v) && v.length === l.precision && v.every(b => Number.isInteger(b) && b >= 0 && b < 256))) throw new Error("lista no válida");
+    lists[n.slice(0, 80)] = {precision: l.precision, values: l.values};
+  });
+  return {name: x.name.slice(0, 60), settings, lists};
+}
+const chosenPreset = () => myPresets()[$("pList").selectedIndex];
+$("pSave").onclick = () => { const n = $("pName").value.trim(); if (!n) return status("Escribe un nombre para el preset."); addPreset(makePreset(n)); $("pName").value = ""; };
+$("pApply").onclick = () => { const x = chosenPreset(); x ? usePreset(x) : status("Elige un preset."); };
+$("pList").ondblclick = $("pApply").onclick;
+$("pDelete").onclick = () => { const x = chosenPreset(); if (x && confirm("¿Borrar el preset \"" + x.name + "\"?")) { writePresets(myPresets().filter(y => y.name !== x.name)); renderPresets(); } };
+$("pExport").onclick = () => {
+  const x = chosenPreset(); if (!x) return status("Elige un preset para compartir.");
+  download(new Blob([JSON.stringify({format: "rtcweb-preset-1", core: sys[1], game: picked.name, preset: x})], {type: "application/json"}), x.name.replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 40) + ".preset.json");
+};
+$("pImport").onclick = () => $("pFile").click();
+$("pFile").onchange = async e => {
+  try {
+    const d = JSON.parse(await e.target.files[0].text());
+    if (d.format !== "rtcweb-preset-1") throw new Error("no es un preset de esta web");
+    if (d.core !== sys[1]) throw new Error("es de otra consola");
+    const x = checkPreset(d.preset);
+    if (d.game !== picked.name && !confirm("Este preset se hizo con \"" + d.game + "\". ¿Importarlo para este juego?")) return;
+    addPreset(x);
+  } catch (err) { status("No se pudo importar: " + err.message); }
+  finally { e.target.value = ""; }
+};
+
+// Buscador de zonas
+let finder = null;
+const MARKS = {good: "✅ Se ve genial", none: "➖ No pasó nada", crash: "💀 Crasheó"};
+const savedZones = () => picked ? readJSON("rtcZones")[gameKey()] || null : null;
+const round = x => Math.round(x * 1000) / 1000;
+const zoneText = z => round(z.from) + "% – " + round(z.to) + "%";
+const split = (from, to, n) => Array.from({length: n}, (_, i) => ({from: round(from + (to - from) * i / n), to: round(from + (to - from) * (i + 1) / n), mark: null}));
+function saveZones() {
+  const all = readJSON("rtcZones"); all[gameKey()] = {items: finder.items, index: finder.index};
+  try { localStorage.setItem("rtcZones", JSON.stringify(all)); } catch {}
+}
+function renderFinder() {
+  if (!picked) return;
+  // si la página se recargó, la lista guardada es la más reciente
+  const stored = savedZones();
+  if (finder && stored) Object.assign(finder, stored);
+  const data = finder || stored, list = $("fList"), chosen = list.selectedIndex;
+  list.length = 0;
+  data?.items.forEach((z, i) => list.add(new Option((finder && i === data.index ? "▶ " : "") + zoneText(z) + "  " + (MARKS[z.mark] || "· sin probar"), "")));
+  list.selectedIndex = Math.min(chosen, list.length - 1);
+  const z = finder?.items[finder.index];
+  $("fNow").textContent = finder ? "Tramo " + (finder.index + 1) + " de " + finder.items.length + ": " + zoneText(z) : stored ? "Hay resultados guardados. Pon el juego sano donde quieras probar y pulsa Continuar." : "Todavía no hay búsqueda.";
+  ["fTest","fGood","fNone","fCrash"].forEach(id => $(id).disabled = !finder);
+  $("fResume").disabled = !stored;
+}
+function beginFinder(items, index) {
+  return guard(() => {
+    stopAuto(); clearUnits();
+    finder = {base: gm().getState(), items, index, tested: false}; saveZones(); renderFinder(); remember();
+    status("Punto de búsqueda guardado. Pulsa Probar tramo.");
+  });
+}
+$("fStart").onclick = () => {
+  const from = +$("fFrom").value, to = +$("fTo").value, n = Math.min(64, Math.max(2, Math.floor(+$("fCount").value) || 16));
+  if (!(from >= 0 && to <= 100 && to > from)) return status("Revisa Desde y Hasta.");
+  if (savedZones() && !confirm("Esto borra los resultados anteriores de este juego. ¿Continuar?")) return;
+  beginFinder(split(from, to, n), 0);
+};
+$("fResume").onclick = () => { const d = savedZones(); if (d) beginFinder(d.items, d.index); };
+function testZone() {
+  if (!finder) return status("Primero inicia una búsqueda.");
+  guard(() => {
+    stopAuto(); clearUnits();
+    const z = finder.items[finder.index], o = {...opts(), ranges: [[z.from, z.to]]};
+    const state = finder.base.slice(), layer = RTC.generate(state, o);
+    gm().loadState(finder.base);
+    if (layer.length) applyLayer(state, layer, o);
+    finder.tested = true;
+    status(layer.length ? "Probando " + zoneText(z) + " (" + layer.length + " unidades). Observa y márcalo." : "En " + zoneText(z) + " no se generaron unidades. Sube Intensity o márcalo.");
+  });
+}
+function markZone(mark) {
+  if (!finder) return status("Primero inicia una búsqueda.");
+  const z = finder.items[finder.index]; z.mark = mark;
+  const after = finder.items.findIndex((x, i) => i > finder.index && !x.mark), any = finder.items.findIndex(x => !x.mark);
+  const next = after >= 0 ? after : any;
+  if (next >= 0) finder.index = next;
+  saveZones(); renderFinder(); $("fList").selectedIndex = finder.items.indexOf(z);
+  if (mark === "crash") return $("sos").click();
+  if (next >= 0) testZone();
+  else { clearUnits(); guard(() => gm().loadState(finder.base)); status("Probaste todos los tramos. Elige uno para usarlo o dividirlo."); }
+  remember();
+}
+$("fTest").onclick = testZone;
+$("fGood").onclick = () => markZone("good"); $("fNone").onclick = () => markZone("none"); $("fCrash").onclick = () => markZone("crash");
+const chosenZone = () => (finder || savedZones())?.items[$("fList").selectedIndex];
+$("fUse").onclick = () => {
+  const z = chosenZone(); if (!z) return status("Elige un tramo de la lista.");
+  $("from").value = z.from; $("to").value = z.to; $("useCustom").checked = true; status("Zona aplicada: " + zoneText(z));
+};
+$("fSplit").onclick = () => {
+  const i = $("fList").selectedIndex, z = chosenZone();
+  if (!z) return status("Elige un tramo de la lista.");
+  if (!finder) return status("Pulsa Continuar antes de dividir.");
+  if (z.to - z.from < 0.05) return status("Ese tramo ya es muy pequeño.");
+  finder.items.splice(i, 1, ...split(z.from, z.to, 4)); finder.index = i; saveZones(); renderFinder(); remember(); status("Tramo dividido en 4. Pulsa Probar tramo.");
+};
+$("fPreset").onclick = () => {
+  const z = chosenZone(); if (!z) return status("Elige un tramo de la lista.");
+  addPreset(makePreset("Zona " + zoneText(z) + " · " + NAMES[$("engine").value], {useCustom: true, from: String(z.from), to: String(z.to)}));
+};
+
+// Modo caos
+let chaosTimer = null, chaosSaved = null;
+Object.entries(NAMES).forEach(([id, name]) => {
+  const l = document.createElement("label"), c = document.createElement("input");
+  c.type = "checkbox"; c.value = id; c.checked = !["custom","vector","cluster"].includes(id);
+  l.append(name, c); $("cEngines").append(l);
+});
+function stopChaos() {
+  if (!chaosTimer) return;
+  clearInterval(chaosTimer); chaosTimer = null;
+  setSettings(chaosSaved); chaosSaved = null;
+  $("cToggle").textContent = "🎲 Iniciar modo caos"; $("cInfo").textContent = "Modo caos detenido. Se restauró tu configuración.";
+}
+$("cToggle").onclick = () => {
+  if (chaosTimer) { stopAuto(); clearUnits(); return; }
+  if (!ready) return status("Primero inicia el juego.");
+  const allowed = [...$("cEngines").querySelectorAll("input:checked")].map(c => c.value);
+  const every = Math.min(600, Math.max(2, +$("cEvery").value || 8)), min = Math.floor(+$("cMin").value), max = Math.floor(+$("cMax").value);
+  if (!allowed.length) return status("Marca al menos un engine.");
+  if (!(min >= 1 && max <= 65535 && max >= min)) return status("Revisa la intensidad mínima y máxima.");
+  stopAuto(); chaosSaved = getSettings();
+  const round_ = () => {
+    const engine = allowed[Math.floor(Math.random() * allowed.length)], intensity = min + Math.floor(Math.random() * (max - min + 1));
+    if ($("cClear").checked) clearUnits();
+    $("engine").value = engine; $("intensity").value = intensity; engineChanged(); $("intensity").oninput();
+    // los valores de Nightmare y Hellgenie deben cubrir la precisión elegida
+    $("min").value = "0"; $("max").value = ((1n << BigInt(8 * +$("precision").value)) - 1n).toString();
+    if (blast(true)) $("cInfo").textContent = "🎲 " + NAMES[engine] + " · intensidad " + intensity;
+  };
+  chaosTimer = setInterval(round_, every * 1000);
+  $("cToggle").textContent = "■ Detener modo caos"; round_();
+};
+$("auto").addEventListener("click", () => { if (autoOn) stopChaos(); });
+
 // Atajos de teclado
 const ACTIONS = [
   ["blast","Manual Blast","Tab+KeyQ",() => blast()],
@@ -558,6 +838,12 @@ const ACTIONS = [
   ["gpNow","Game Protection: Now","",() => $("gpNow").click()],
   ["safeSave","Guardar punto sano","",() => $("save").click()],
   ["safeLoad","Cargar punto sano","",() => $("load").click()],
+  ["clip","Guardar clip de los últimos 30 s","Tab+KeyV",() => $("clipSave").click()],
+  ["chaos","Iniciar / detener Modo caos","Tab+KeyK",() => $("cToggle").click()],
+  ["fTest","Buscador: probar tramo","",() => testZone()],
+  ["fGood","Buscador: se ve genial","",() => markZone("good")],
+  ["fNone","Buscador: no pasó nada","",() => markZone("none")],
+  ["fCrash","Buscador: crasheó","",() => markZone("crash")],
   ["sos","Emergencia: reiniciar emulador","Tab+KeyX",() => $("sos").click()]
 ];
 const defaults = () => ({on: true, map: Object.fromEntries(ACTIONS.map(a => [a[0], {keys: a[2] ? a[2].split("+") : [], on: true}]))});
@@ -622,34 +908,38 @@ addEventListener("blur", () => { held.clear(); swallowed.clear(); });
 // Grabación de la pantalla del emulador con su audio
 let recorder = null, recStopped = null, recUrl = null;
 const TYPES = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+function makeStream(canvas) {
+  const video = canvas.captureStream(60), stream = new MediaStream(video.getVideoTracks());
+  const taps = [...window.rtcAudioTaps].filter(([ctx]) => ctx.state !== "closed");
+  let mixer = null;
+  if (taps.length) {
+    taps.forEach(([ctx]) => ctx.resume().catch(() => {}));
+    let track = taps[0][1].stream.getAudioTracks()[0];
+    if (taps.length > 1) {
+      mixer = new AudioContext(); const out = mixer.createMediaStreamDestination();
+      taps.forEach(([, t]) => mixer.createMediaStreamSource(t.stream).connect(out));
+      track = out.stream.getAudioTracks()[0];
+    }
+    stream.addTrack(track.clone());
+  }
+  return {stream, hasAudio: taps.length > 0, close: () => { stream.getTracks().forEach(t => t.stop()); mixer?.close(); }};
+}
 function startRecording() {
   if (!ready) return status("Primero inicia el juego.");
   try {
     const canvas = window.EJS_emulator.canvas;
     const type = window.MediaRecorder && TYPES.find(t => MediaRecorder.isTypeSupported(t));
     if (!type || !canvas.captureStream) throw new Error("Este navegador no puede grabar en WebM. Prueba con Chrome, Edge o Firefox.");
-    const video = canvas.captureStream(60), stream = new MediaStream(video.getVideoTracks());
-    const taps = [...window.rtcAudioTaps].filter(([ctx]) => ctx.state !== "closed");
-    let mixer = null;
-    if (taps.length) {
-      taps.forEach(([ctx]) => ctx.resume().catch(() => {}));
-      let track = taps[0][1].stream.getAudioTracks()[0];
-      if (taps.length > 1) {
-        mixer = new AudioContext(); const out = mixer.createMediaStreamDestination();
-        taps.forEach(([, t]) => mixer.createMediaStreamSource(t.stream).connect(out));
-        track = out.stream.getAudioTracks()[0];
-      }
-      stream.addTrack(track.clone());
-    }
+    const {stream, hasAudio, close} = makeStream(canvas);
     const chunks = [], rec = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: 8000000, audioBitsPerSecond: 192000});
     const started = Date.now();
     const clock = setInterval(() => {
       const t = Math.floor((Date.now() - started) / 1000);
-      $("recInfo").textContent = "🔴 Grabando " + String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0") + (taps.length ? " · con audio" : " · SIN audio");
+      $("recInfo").textContent = "🔴 Grabando " + String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0") + (hasAudio ? " · con audio" : " · SIN audio");
     }, 250);
     rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     recStopped = new Promise(done => rec.onstop = () => {
-      clearInterval(clock); stream.getTracks().forEach(t => t.stop()); mixer?.close();
+      clearInterval(clock); close();
       recorder = null; $("rec").textContent = "⏺ GRABAR CORRUPCIONES"; $("rec").classList.remove("on"); $("rec").disabled = false;
       if (!chunks.length) { $("recInfo").textContent = "La grabación quedó vacía."; return done(); }
       if (recUrl) URL.revokeObjectURL(recUrl);
