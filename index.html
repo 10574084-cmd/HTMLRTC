@@ -76,6 +76,7 @@ input[type=range]{width:100%;padding:0;background:transparent}
 <main>
 <section id="s-home" class="tile center"><div class="ttl">Welcome</div>
   <h2>Real-Time Corruptor — versión web</h2><p>Elige un emulador, carga tu juego y corrompe.</p>
+  <p id="crashNote" role="alert" hidden>⚠ La última sesión parece haberse cerrado de golpe. Pulsa Recuperar último juego: volverá en Modo ligero y con el clip apagado.</p>
   <div class="row"><button id="go">▶ Abrir emulador</button><button id="recover" hidden>🚨 Recuperar último juego</button></div>
   <p class="dim">Proyecto fan, no afiliado a Redscientist Labs. Los motores están portados del código abierto de RTCV (<a href="LICENSE-RTCV.txt" style="color:#fff">licencia MIT</a>) y funcionan sobre savestates de EmulatorJS. Usa juegos que tengas legalmente.</p></section>
 <section id="s-emu" class="tile center" hidden><div class="ttl">Selector de emulador</div><h2>¿Qué quieres emular?</h2><div class="grid" id="emus"></div></section>
@@ -158,6 +159,9 @@ input[type=range]{width:100%;padding:0;background:transparent}
   <h3>Engines permitidos</h3><div id="cEngines"></div>
   <div class="row"><button id="cToggle">🎲 Iniciar modo caos</button></div><p id="cInfo" role="status"></p></div>
  <div id="v-settings" class="tile" hidden><div class="ttl">Settings and tools</div><div class="row"><button id="undo">↩ Deshacer último blast</button></div><div class="row"><button id="save">Guardar punto sano</button><button id="load" disabled>Cargar punto sano</button></div><div class="row"><button id="exit">Cambiar juego</button></div>
+  <h3 style="margin-top:16px">Estabilidad</h3>
+  <label style="justify-content:flex-start"><input type="checkbox" id="lite"> Modo ligero (guarda menos copias en memoria)</label>
+  <label style="justify-content:flex-start"><input type="checkbox" id="watchdog" checked> Reiniciar solo si el juego se congela</label>
   <h3 style="margin-top:16px">Atajos de teclado</h3><label style="justify-content:flex-start"><input type="checkbox" id="keysOn" checked> Activar todos los atajos</label>
   <p class="dim">Desmarca un atajo para desactivarlo. Pulsa su tecla para cambiarlo (Esc cancela).</p><div id="keyList"></div>
   <div class="row"><button id="keysReset">Restaurar atajos</button></div></div>
@@ -311,6 +315,8 @@ function opts() {
   return o;
 }
 
+let crashedBefore = false;
+try { crashedBefore = localStorage.getItem("rtcAlive") === "1"; localStorage.removeItem("rtcAlive"); } catch {}
 // Copia del juego en este navegador para poder reiniciar tras un crash
 function store(mode, fn) {
   return new Promise((ok, fail) => {
@@ -346,8 +352,42 @@ $("start").onclick = () => {
   finder = null; store("readwrite", s => s.delete("clip")).catch(() => {});
   startGame(false); remember();
 };
+const limit = (light, normal) => $("lite").checked ? light : normal;
+// Modo ligero activado de entrada en consolas pesadas y celulares, salvo que se elija otra cosa
+function setLite(force) {
+  let choice = null;
+  try { choice = localStorage.getItem("rtcLite"); } catch {}
+  $("lite").checked = force || (choice === null ? ["n64","psx"].includes(sys[1]) || matchMedia("(pointer: coarse)").matches : choice === "1");
+}
+$("lite").onchange = () => {
+  try { localStorage.setItem("rtcLite", $("lite").checked ? "1" : "0"); } catch {}
+  if ($("lite").checked) { history.splice(0, history.length - 2); backups.splice(0, backups.length - 1); stash.splice(0, stash.length - 4); renderGH(); }
+};
+try { $("watchdog").checked = localStorage.getItem("rtcWatchdog") !== "0"; } catch {}
+$("watchdog").onchange = () => { try { localStorage.setItem("rtcWatchdog", $("watchdog").checked ? "1" : "0"); } catch {} };
+// Marca de sesión abierta: si la pestaña muere de golpe, no se borra
+const alive = on => { try { on ? localStorage.setItem("rtcAlive", "1") : localStorage.removeItem("rtcAlive"); } catch {} };
+addEventListener("pagehide", () => alive(false));
+addEventListener("pageshow", e => { if (e.persisted && !$("s-play").hidden) alive(true); });
+// Vigilante: si los cuadros dejan de avanzar, el núcleo se quedó muerto
+let lastFrame = -1, stuck = 0;
+setInterval(() => {
+  if (!ready || restore || document.hidden || window.EJS_emulator.paused || $("sos").disabled) { stuck = 0; return; }
+  let frame = null;
+  try { frame = frameNow(); } catch {}
+  if (frame !== null && frame !== lastFrame) { lastFrame = frame; stuck = 0; return; }
+  if (++stuck !== 6) return;
+  let last = 0;
+  try { last = +sessionStorage.getItem("rtcAutoSos") || 0; } catch {}
+  // como mucho un reinicio automático por minuto, para no entrar en bucle
+  if ($("watchdog").checked && Date.now() - last > 60000) {
+    try { sessionStorage.setItem("rtcAutoSos", String(Date.now())); } catch {}
+    $("sos").click();
+  } else status("⚠ El juego parece congelado. Pulsa 🚨 EMERGENCIA.");
+}, 1000);
 function startGame(recovering) {
-  show("s-play");
+  show("s-play"); setLite(crashedBefore); alive(true);
+  if (crashedBefore) $("clipOn").checked = false;
   Object.assign(window, {EJS_player:"#game", EJS_core:sys[1], EJS_gameUrl:picked, EJS_startOnLoaded: recovering,
     EJS_gameName:picked.name.replace(/\.[^.]+$/, ""), EJS_language:"es-ES", EJS_disableAutoLang:false,
     EJS_biosUrl: bios || "",
@@ -422,7 +462,7 @@ function blast(quiet) {
     const o = opts(), s = gm().getState(), layer = makeLayer(s, o);
     if (!clean) { clean = s.slice(); remember(); }
     if (!layer.length) { if (!quiet) status("No se generaron unidades: prueba más Intensity, otra lista u otro dominio."); return; }
-    history.push(applyLayer(s, layer, o)); if (history.length > 5) history.shift();
+    history.push(applyLayer(s, layer, o)); while (history.length > limit(2, 5)) history.shift();
     if (!quiet) status("💥 " + NAMES[o.engine] + ": " + layer.length + " unidades");
   });
 }
@@ -464,9 +504,9 @@ $("nEasy").onclick = () => {
 
 // Game Protection: respaldos automáticos
 let backups = [];
-setInterval(() => { if (ready && $("gpOn").checked && !autoOn && !units.length) { try { backups.push(gm().getState()); if (backups.length > 5) backups.shift(); } catch (e) { console.warn(e); } } }, 10000);
+setInterval(() => { if (ready && $("gpOn").checked && !autoOn && !units.length) { try { backups.push(gm().getState()); while (backups.length > limit(1, 5)) backups.shift(); } catch (e) { console.warn(e); } } }, 10000);
 $("gpBack").onclick = () => backups.length ? rewind(backups.length > 1 ? backups.pop() : backups[0], "Game Protection: respaldo anterior cargado.") : status("Activa Game Protection y espera 10 segundos.");
-$("gpNow").onclick = () => guard(() => { backups.push(gm().getState()); if (backups.length > 5) backups.shift(); status("Game Protection: respaldo creado."); });
+$("gpNow").onclick = () => guard(() => { backups.push(gm().getState()); while (backups.length > limit(1, 5)) backups.shift(); status("Game Protection: respaldo creado."); });
 
 // Glitch Harvester
 const slots = [null,null,null,null,null,null,null,null];
@@ -500,11 +540,11 @@ function replay(item) {
     stopAuto(); clearUnits();
     const base = item.state.slice(), o = opts();
     gm().loadState(base);
-    history.push(applyLayer(item.state.slice(), item.layer, o)); if (history.length > 5) history.shift();
+    history.push(applyLayer(item.state.slice(), item.layer, o)); while (history.length > limit(2, 5)) history.shift();
     current = item; layerOn = true; $("ghToggle").textContent = "BlastLayer : ON"; status("Reproduciendo: " + item.name);
   });
 }
-function addStash(item) { stash.push(item); if (stash.length > 10) stash.shift(); renderGH(); $("stash").selectedIndex = stash.length - 1; }
+function addStash(item) { stash.push(item); while (stash.length > limit(4, 10)) stash.shift(); renderGH(); $("stash").selectedIndex = stash.length - 1; }
 $("ghCorrupt").onclick = () => guard(() => {
   if (!slots[slot]) throw new Error("Primero guarda un estado en una casilla (modo SAVE)");
   const o = opts(), state = slots[slot], layer = makeLayer(state.slice(), o);
@@ -569,6 +609,7 @@ $("recover").onclick = recover;
 store("readonly", s => s.get("last")).then(d => {
   if (!d) return;
   $("recover").hidden = false;
+  if (crashedBefore) $("crashNote").hidden = false;
   let auto = false;
   try { auto = sessionStorage.getItem("rtcRecover") === "1"; sessionStorage.removeItem("rtcRecover"); } catch {}
   if (auto) recover();
