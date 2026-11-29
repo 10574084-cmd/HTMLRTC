@@ -6,7 +6,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/_site"
 TMP="$(mktemp -d)"
 rm -rf "$OUT"; mkdir -p "$OUT/data/cores/reports"
-cp "$ROOT/index.html" "$OUT/"
+cp "$ROOT/index.html" "$ROOT/rtc-engine.js" "$ROOT/intro.webp" "$ROOT/LICENSE-RTCV.txt" "$OUT/"
 
 fetch() { # paquete destino
   mkdir -p "$2"
