@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RTC Lab: emulador aislado (experimental)</title>
+<link rel="icon" href="icons/favicon.ico">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#202020;color:#fff;font:14px "Segoe UI",system-ui,sans-serif}
+main{max-width:900px;margin:auto;padding:12px}
+.tile{background:#404040;padding:12px;margin-bottom:8px}
+button,select,input{font:inherit;color:#fff;background:#374b60;border:0;padding:8px 10px;max-width:100%}
+button{cursor:pointer}button:disabled{opacity:.4;cursor:default}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row>*{flex:1 1 180px}
+#holder{height:60vh;min-height:300px;background:#000}#holder iframe{width:100%;height:100%;border:0;display:block}
+#sos{background:#a32620;font-weight:700}.dim{color:#c4ccd4}
+</style>
+</head>
+<body>
+<main>
+<div class="tile"><b>🧪 RTC Lab · emulador aislado</b><p class="dim">Prueba experimental. Solo tiene carga de juego, Nightmare, punto sano y reinicio. <a href="./" style="color:#fff">Volver al launcher normal</a></p>
+  <div class="row"><select id="core" aria-label="Consola"><option value="nes">NES</option><option value="snes">Super Nintendo</option><option value="gb">Game Boy / Color</option><option value="gba">Game Boy Advance</option><option value="segaMD">Sega Genesis</option><option value="n64">Nintendo 64</option><option value="psx">PlayStation 1</option><option value="mame">MAME</option><option value="arcade">Neo Geo</option></select><input type="file" id="rom" aria-label="Juego"></div>
+  <label class="dim">BIOS (opcional) <input type="file" id="bios"></label>
+  <div class="row"><button id="start" disabled>Iniciar juego</button></div></div>
+<div class="tile">
+  <div id="holder"></div>
+  <p id="status" role="status">Elige un juego.</p>
+  <p><span id="iso">Aislamiento: sin comprobar</span> · <span id="fps">-- FPS</span> · launcher vivo: <span id="alive">0</span></p>
+  <div class="row"><button id="save" disabled>Guardar punto sano</button><button id="load" disabled>Cargar punto sano</button></div>
+  <div class="row"><label>Intensity <input type="number" id="intensity" value="20" min="1" max="5000" style="width:90px"></label><label>Zona % <input type="number" id="from" value="10" min="0" max="99" style="width:70px"> a <input type="number" id="to" value="90" min="1" max="100" style="width:70px"></label></div>
+  <div class="row"><button id="blast" disabled>💥 Corromper (Nightmare)</button><button id="sos" disabled>🚨 Reiniciar emulador</button></div>
+  <div class="row"><button id="hang" disabled>🧊 Congelar a propósito (prueba)</button><label><input type="checkbox" id="auto" checked> Reinicio automático</label></div>
+</div>
+</main>
+<script src="rtc-engine.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const status = t => $("status").textContent = t;
+let frame = null, game = null, safe = null, ready = false, isolated = null, restarts = [];
+let lastBeat = 0, lastProgress = 0, lastFrame = null, sample = null, booted = 0;
+const pending = new Map(); let nextId = 1;
+const controls = on => ["save","blast"].forEach(id => $(id).disabled = !on);
+function send(type, data = {}, transfer = []) { frame.contentWindow.postMessage({rtc: 1, type, ...data}, "*", transfer); }
+function ask(type, data = {}, ms = 8000, transfer = []) {
+  return new Promise((ok, fail) => {
+    const id = nextId++, timer = setTimeout(() => { pending.delete(id); fail(new Error("el emulador no respondió")); }, ms);
+    pending.set(id, {ok, fail, timer}); send(type, {id, ...data}, transfer);
+  });
+}
+function destroy() {
+  ready = false; controls(false); $("hang").disabled = true; $("load").disabled = true;
+  pending.forEach(p => { clearTimeout(p.timer); p.fail(new Error("emulador reiniciado")); }); pending.clear();
+  frame?.remove(); frame = null;
+}
+let creating = null;
+function create(autostart) {
+  destroy(); $("sos").disabled = true;
+  status(autostart ? "Reiniciando el emulador…" : "Cargando. Pulsa el botón de inicio del emulador.");
+  // hay que dar tiempo al navegador para cerrar el proceso trabado antes de abrir otro marco
+  clearTimeout(creating); creating = setTimeout(() => mount(autostart), 1000);
+}
+function mount(autostart) {
+  frame = document.createElement("iframe");
+  // sin allow-same-origin: así el navegador puede ponerlo en otro proceso
+  frame.sandbox = "allow-scripts"; frame.allow = "autoplay; fullscreen; gamepad"; frame.title = "Emulador aislado";
+  frame.autostart = autostart; booted = performance.now();
+  frame.src = "lab-frame.html?n=" + Date.now(); $("holder").append(frame);
+  $("sos").disabled = false;
+}
+// Pide una pausa corta al marco: si los temporizadores de aquí siguen, están en procesos distintos
+async function checkIsolation() {
+  let ticks = 0; const timer = setInterval(() => ticks++, 50);
+  try { await ask("busy", {ms: 1200}); } finally { clearInterval(timer); }
+  isolated = ticks >= 12;
+  $("iso").textContent = isolated ? "✅ Aislado en este navegador" : "❌ Sin aislamiento en este navegador: un cuelgue congelaría todo";
+  $("hang").disabled = !isolated;
+}
+addEventListener("message", async e => {
+  const m = e.data;
+  if (!frame || e.source !== frame.contentWindow || !m || m.rtc !== 1) return;
+  if (m.type === "boot") return send("init", {core: game.core, rom: game.rom, bios: game.bios, autostart: frame.autostart});
+  if (m.type === "reply") {
+    const p = pending.get(m.id); if (!p) return;
+    pending.delete(m.id); clearTimeout(p.timer); return m.error ? p.fail(new Error(m.error)) : p.ok(m);
+  }
+  if (m.type === "fail") return status("⚠ " + m.message);
+  if (m.type === "crash") { if (ready && /out of bounds|unreachable|Aborted|memory access|null function|signature mismatch/i.test(m.message)) recover("El emulador se crasheó"); return; }
+  if (m.type === "beat") {
+    const now = performance.now(); lastBeat = now;
+    if (m.frame !== lastFrame || m.paused) { lastProgress = now; lastFrame = m.frame; }
+    if (!sample || m.paused) sample = {t: now, f: m.frame};
+    else if (now - sample.t >= 2000) { $("fps").textContent = Math.max(0, Math.round((m.frame - sample.f) * 1000 / (now - sample.t))) + " FPS"; sample = {t: now, f: m.frame}; }
+  }
+  if (m.type === "started") {
+    const mine = frame;
+    lastBeat = lastProgress = performance.now(); sample = null;
+    status("Juego en marcha. Comprobando aislamiento…");
+    setTimeout(async () => {
+      if (frame !== mine) return;
+      try {
+        if (safe) await ask("loadState", {state: safe});
+        await checkIsolation();
+        lastBeat = lastProgress = performance.now(); ready = true; controls(true); $("load").disabled = !safe;
+        status(safe ? "Emulador listo en tu punto sano." : "Juego en marcha. Guarda un punto sano antes de corromper.");
+      } catch (err) { status("Error: " + err.message); }
+    }, 1500);
+  }
+});
+function recover(reason) {
+  if (!game) return;
+  ready = false;
+  if (!$("auto").checked) return status("⚠ " + reason + ". Pulsa Reiniciar emulador.");
+  restarts = restarts.filter(t => Date.now() - t < 60000);
+  if (restarts.length >= 3) return status("⚠ " + reason + ". Hubo 3 reinicios en un minuto; reinicia a mano.");
+  restarts.push(Date.now()); create(true); status("⚠ " + reason + ". Reiniciando…");
+}
+// Vigilante: vive en el launcher, fuera del emulador
+setInterval(() => {
+  $("alive").textContent = +$("alive").textContent + 1;
+  if (frame && !ready && frame.autostart && booted && performance.now() - booted > 45000) { booted = 0; status("⚠ El reinicio está tardando demasiado. Pulsa Reiniciar emulador."); }
+  if (!ready || document.hidden) { lastBeat = lastProgress = performance.now(); return; }
+  const now = performance.now();
+  if (now - lastBeat > 5000) recover("El emulador dejó de responder");
+  else if (now - lastProgress > 6000) recover("El juego se quedó detenido");
+}, 1000);
+$("rom").onchange = () => $("start").disabled = !$("rom").files[0];
+$("start").onclick = () => { game = {core: $("core").value, rom: $("rom").files[0], bios: $("bios").files[0] || null}; safe = null; restarts = []; create(false); };
+$("sos").onclick = () => { restarts = []; create(true); };
+$("save").onclick = async () => { try { safe = (await ask("getState")).state; $("load").disabled = false; status("Punto sano guardado en el launcher."); } catch (e) { status("Error: " + e.message); } };
+$("load").onclick = async () => { try { await ask("loadState", {state: safe}); status("Punto sano cargado."); } catch (e) { status("Error: " + e.message); } };
+$("blast").onclick = async () => {
+  try {
+    const state = (await ask("getState")).state;
+    const o = {engine: "nightmare", algo: "RANDOM", precision: 1, alignment: 0, intensity: Math.max(1, Math.min(5000, +$("intensity").value || 1)),
+      radius: "SPREAD", ranges: [[+$("from").value, +$("to").value]], min: "0", max: "255", maxInfinite: 50};
+    const layer = RTC.generate(state, o); RTC.step(state, RTC.activate(state, layer, 0), 0);
+    await ask("loadState", {state}, 8000, [state.buffer]); status("💥 " + layer.length + " unidades");
+  } catch (e) { status("Error: " + e.message); }
+};
+$("hang").onclick = () => { if (isolated) { status("Emulador congelado a propósito. El contador de abajo debe seguir subiendo."); send("hang"); } };
+</script>
+</body>
+</html>

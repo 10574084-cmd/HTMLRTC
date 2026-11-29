@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body,#stage{margin:0;height:100%;background:#000;overflow:hidden}</style>
+</head>
+<body>
+<div id="stage"><div id="game"></div></div>
+<script>
+// En un marco sin allow-same-origin el navegador bloquea el almacenamiento:
+// EmulatorJS lo usa, así que recibe uno temporal en memoria
+for (const name of ["localStorage", "sessionStorage"]) {
+  const data = new Map();
+  Object.defineProperty(window, name, {configurable: true, value: {
+    getItem: k => data.has(k) ? data.get(k) : null, setItem: (k, v) => data.set(k, String(v)),
+    removeItem: k => data.delete(k), clear: () => data.clear(), key: i => [...data.keys()][i] ?? null, get length() { return data.size; }}});
+}
+</script>
+<script>
+// Este documento corre en un marco con sandbox: si se congela o muere, el launcher sigue.
+const say = (type, data = {}, transfer = []) => parent.postMessage({rtc: 1, type, ...data}, "*", transfer);
+let started = false;
+const gm = () => window.EJS_emulator.gameManager;
+function init(m) {
+  const base = new URL("data/", location.href).href;
+  Object.assign(window, {EJS_player: "#game", EJS_core: m.core, EJS_gameUrl: m.rom, EJS_gameName: m.rom.name.replace(/\.[^.]+$/, ""),
+    EJS_biosUrl: m.bios || "", EJS_pathtodata: base, EJS_DEBUG_XX: true, EJS_startOnLoaded: m.autostart,
+    EJS_language: "es-ES", EJS_disableAutoLang: false,
+    // el marco aislado no tiene almacenamiento propio
+    EJS_disableDatabases: true, EJS_disableLocalStorage: true,
+    EJS_onGameStart: () => { started = true; say("started"); }});
+  const sc = document.createElement("script"); sc.src = base + "loader.js";
+  sc.onerror = () => say("fail", {message: "No se pudo cargar el emulador dentro del marco"});
+  document.body.append(sc);
+}
+addEventListener("message", e => {
+  const m = e.data;
+  if (e.source !== parent || !m || m.rtc !== 1) return;
+  if (m.type === "init") return init(m);
+  // pruebas: pausa corta (mide el aislamiento) y bucle infinito (simula un cuelgue)
+  if (m.type === "busy") { const end = Date.now() + m.ms; while (Date.now() < end); return say("reply", {id: m.id}); }
+  if (m.type === "hang") { for (;;); }
+  try {
+    if (m.type === "getState") { const s = gm().getState(); say("reply", {id: m.id, state: s}, [s.buffer]); }
+    if (m.type === "loadState") { gm().loadState(m.state); say("reply", {id: m.id}); }
+  } catch (err) { say("reply", {id: m.id, error: String(err.message || err)}); }
+});
+const report = e => say("crash", {message: String((e.error || e.reason || {}).message || e.message || "error")});
+addEventListener("error", report); addEventListener("unhandledrejection", report);
+setInterval(() => {
+  if (!started) return;
+  let frame = null;
+  try { frame = gm().getFrameNum(); } catch {}
+  say("beat", {frame, paused: !!window.EJS_emulator.paused});
+}, 500);
+say("boot");
+</script>
+</body>
+</html>
