@@ -25,6 +25,7 @@ button{cursor:pointer}button:hover{border-color:var(--acc)}button:disabled{opaci
 label{display:block;margin:10px 0 4px;color:var(--dim);font-size:13px}
 .card select,.card input:not([type=checkbox]){width:100%}
 .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.row>*{flex:1}
+#sos{width:100%;background:#a32620;font-weight:700;position:relative;z-index:99999}
 #fab{position:fixed;right:14px;bottom:14px;z-index:99999;padding:16px 20px;border-radius:40px;box-shadow:0 3px 12px #000a;display:none}
 @media(max-width:800px){.launch,.play{grid-template-columns:1fr}#stage{height:52vh}body.playing #fab{display:block}body.playing main{padding-bottom:90px}}
 </style>
@@ -33,7 +34,8 @@ label{display:block;margin:10px 0 4px;color:var(--dim);font-size:13px}
 <header><h1>⚡ RTC Web Launcher</h1><small>Proyecto fan, no oficial · inspirado en RTCV</small></header>
 <main>
 <section id="s-home" class="launch">
-  <div class="card"><button class="big" id="go" style="width:100%">▶ Abrir Corruptor</button><p class="dim">Versión web 1.0</p></div>
+  <div class="card"><button class="big" id="go" style="width:100%">▶ Abrir Corruptor</button>
+  <button id="recover" style="width:100%;margin-top:10px" hidden>🚨 Recuperar último juego</button><p class="dim">Versión web 1.0</p></div>
   <div class="card"><h2 style="margin-top:0">Real-Time Corruptor, en el navegador</h2>
   <p>1. Elige un emulador. 2. Carga tu juego. 3. Corrompe.</p>
   <p class="dim">Los emuladores (EmulatorJS) se descargan al jugar. Tu juego no se sube desde este archivo. Usa copias de juegos que tengas legalmente.</p></div>
@@ -48,7 +50,8 @@ label{display:block;margin:10px 0 4px;color:var(--dim);font-size:13px}
   <div class="row"><button id="back">← Cambiar emulador</button><button class="big" id="start" disabled>Iniciar juego</button></div>
 </section>
 <section id="s-play" class="play" hidden>
-  <div><div id="stage"><div id="game"></div></div><p id="status" role="status">Pulsa el botón de inicio del emulador.</p></div>
+  <div><div id="stage"><div id="game"></div></div><p id="status" role="status">Pulsa el botón de inicio del emulador.</p>
+    <button id="sos">🚨 EMERGENCIA: reiniciar emulador</button></div>
   <div class="card">
     <label for="engine">Engine</label><select id="engine"></select><p class="dim" id="engineHelp"></p>
     <label for="intensity">Intensidad (unidades por corrupción)</label><input id="intensity" type="number" min="1" max="5000" value="20">
@@ -164,7 +167,7 @@ const HELP = {
  distortion:"Guarda valores y los reinyecta tras el retraso elegido.",
  freeze:"Congela los valores actuales de direcciones aleatorias.",
  pipe:"Copia continuamente una dirección sobre otra.",
- vector:"Busca valores float de 32 bits y los cambia por otros de la lista. Rinde más en N64 y PS1."
+ vector:"Busca valores float de 32 bits y los cambia por otros de la lista. Útil en N64; en PS1 casi no hace efecto."
 };
 const $ = id => document.getElementById(id);
 let sys, units = [], history = [], safe = null, timer = null, autoTimer = null, ready = false, binding = false;
@@ -203,13 +206,65 @@ drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); pick(e.d
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => e.preventDefault());
 const status = t => $("status").textContent = t;
+// Copia del juego en este navegador para poder reiniciar tras un crash
+let clean = null, restore = null, bios = null;
+const SETTINGS = ["engine","intensity","precision","nmType","vecList","from","to","delay"];
+function store(mode, fn) {
+  return new Promise((ok, fail) => {
+    const open = indexedDB.open("rtcRecovery", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("s");
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const db = open.result, tx = db.transaction("s", mode), req = fn(tx.objectStore("s"));
+      tx.oncomplete = () => { db.close(); ok(req.result); };
+      tx.onerror = tx.onabort = () => { db.close(); fail(tx.error); };
+    };
+  });
+}
+let saved = Promise.resolve();
+function remember() {
+  const data = {sys: SYS.indexOf(sys), rom: picked, bios, state: safe || restore || clean,
+    settings: Object.fromEntries(SETTINGS.map(id => [id, $(id).value]))};
+  saved = saved.then(() => store("readwrite", s => s.put(data, "last"))).then(() => true, e => { console.warn(e); return false; });
+  return saved;
+}
+async function recover() {
+  let d;
+  try { d = await store("readonly", s => s.get("last")); } catch (e) { console.warn(e); }
+  if (!d) return show("s-emu");
+  sys = SYS[d.sys]; picked = d.rom; bios = d.bios; restore = d.state;
+  SETTINGS.forEach(id => $(id).value = d.settings[id]); $("engine").onchange();
+  startGame(true);
+}
 $("start").onclick = () => {
+  bios = (sys[4] && $("bios").files[0]) || null;
+  startGame(false); remember();
+};
+function startGame(recovering) {
   show("s-play"); document.body.classList.add("playing");
   Object.assign(window, {EJS_player:"#game", EJS_core:sys[1], EJS_gameUrl:picked,
     EJS_gameName:picked.name.replace(/\.[^.]+$/, ""), EJS_language:"es-ES", EJS_disableAutoLang:false,
-    EJS_biosUrl: sys[4] && $("bios").files[0] || "",
-    EJS_onGameStart: () => { ready = true; status("Juego en marcha. Corrompe con " + comboName() + " o con el botón."); }});
+    EJS_biosUrl: bios || "", EJS_startOnLoaded: recovering,
+    EJS_onGameStart: () => {
+      const running = () => status("Juego en marcha. Corrompe con " + comboName() + " o con el botón.");
+      if (!restore) { ready = true; return running(); }
+      // Espera a que el juego dibuje unos cuadros antes de cargar el estado
+      setTimeout(() => {
+        ready = true;
+        guard(() => {
+          gm().loadState(restore); safe = restore; restore = null; $("load").disabled = false;
+          status("Emulador recuperado en tu último punto sano.");
+        });
+      }, 1500);
+    }});
   loadEmulator(0);
+};
+$("sos").onclick = async () => {
+  $("sos").disabled = true; stopAuto(); stopEffects(); status("Reiniciando el emulador…");
+  const ok = await remember();
+  if (!ok && !confirm("No se pudo guardar la recuperación. Si reinicias, tendrás que cargar el juego otra vez. ¿Reiniciar?")) { $("sos").disabled = false; return; }
+  try { if (ok) sessionStorage.setItem("rtcRecover", "1"); } catch {}
+  location.reload();
 };
 function loadEmulator(i) {
   if (i >= SOURCES.length) return status("No se pudo descargar el emulador. Falló: " + SOURCES.join(" y ") + "loader.js");
@@ -247,6 +302,7 @@ function tick() {
 function corrupt() {
   guard(() => {
     const o = opts(), engine = $("engine").value, s = gm().getState();
+    if (!clean) { clean = s.slice(); remember(); }
     history.push(s.slice()); if (history.length > 5) history.shift();
     const added = RTC.blast(engine, s, o);
     if (engine === "nightmare" || engine === "vector") gm().loadState(s);
@@ -267,7 +323,7 @@ $("undo").onclick = () => guard(() => {
   if (!history.length) return status("No hay nada que deshacer.");
   stopAuto(); stopEffects(); gm().loadState(history.pop()); status("Deshecho.");
 });
-$("save").onclick = () => guard(() => { safe = gm().getState(); $("load").disabled = false; status("Punto sano guardado."); });
+$("save").onclick = () => guard(() => { safe = gm().getState(); $("load").disabled = false; remember(); status("Punto sano guardado."); });
 $("load").onclick = () => guard(() => { stopAuto(); stopEffects(); gm().loadState(safe); status("Punto sano cargado."); });
 Object.entries({nightmare:"Nightmare",hellgenie:"Hellgenie",distortion:"Distortion",freeze:"Freeze",pipe:"Pipe",vector:"Vector"})
   .forEach(([v, t]) => $("engine").add(new Option(t, v)));
@@ -276,6 +332,23 @@ $("engine").onchange = () => {
   $("nmBox").hidden = e !== "nightmare"; $("vecBox").hidden = e !== "vector"; $("precision").disabled = e === "vector";
 };
 $("engine").onchange();
+// Aviso si el núcleo se cae
+function crashed(e) {
+  const m = String((e.error || e.reason || {}).message || e.message || "");
+  if (ready && /out of bounds|unreachable|Aborted|memory access|null function|signature mismatch/i.test(m)) {
+    stopAuto(); stopEffects(); status("⚠ El emulador se crasheó. Pulsa 🚨 EMERGENCIA.");
+  }
+}
+addEventListener("error", crashed); addEventListener("unhandledrejection", crashed);
+// Recuperación tras reiniciar (o tras recargar si la página se congeló)
+$("recover").onclick = recover;
+store("readonly", s => s.get("last")).then(d => {
+  if (!d) return;
+  $("recover").hidden = false;
+  let auto = false;
+  try { auto = sessionStorage.getItem("rtcRecover") === "1"; sessionStorage.removeItem("rtcRecover"); } catch {}
+  if (auto) recover();
+}).catch(e => console.warn(e));
 // Combinación de teclas (Tab + Q por defecto)
 let recorded = [];
 $("bind").onclick = () => { binding = true; recorded = []; held.clear(); $("bind").textContent = "Pulsa tu combinación y suelta…"; $("bind").blur(); };
