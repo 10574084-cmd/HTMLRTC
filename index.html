@@ -48,7 +48,8 @@ input[type=range]{width:100%;padding:0;background:transparent}
 .engine p{margin:0 0 8px;color:var(--dim)}
 #sos{width:100%;background:#a32620;font-weight:700;margin-top:6px;position:relative;z-index:99999}
 #slots{flex-wrap:nowrap}#slots button{min-width:0;padding:5px 0}
-#blast2{width:100%;margin-top:6px;background:var(--l);font-weight:700;height:36px}
+#blast2,#rec{background:var(--l);font-weight:700;min-height:36px}#rec.on{background:#a32620}#recLink{color:#fff;display:inline-block;margin-top:6px}
+.key{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;margin:4px 0}.key label{justify-content:flex-start;margin:0}.key button{min-width:36px}.key button:first-of-type{min-width:110px}.key.off{opacity:.55}
 @media(max-width:1000px){.work{grid-template-columns:1fr}.gamecol{order:-1}}
 @media(max-width:640px){#core{grid-template-columns:1fr;align-content:start}nav{flex-direction:row;flex-wrap:wrap}nav button{flex:1 1 30%;text-align:center;font-size:12px}#logo{flex-basis:100%;height:40px}nav .sep,nav small{display:none}#gp{flex-basis:100%}#stage{height:48vh}}
 </style>
@@ -131,13 +132,31 @@ input[type=range]{width:100%;padding:0;background:transparent}
     <div class="row"><button id="stockSave">Save</button><button id="stockLoad">Load</button><button id="stockClear">Clear stockpile</button></div></div>
  </div>
  <div id="v-sp" class="tile" hidden><div class="ttl">Stockpile Player</div><button id="spLoad">Load</button><select id="spList" class="list" size="10" aria-label="Stockpile Player" style="margin-top:6px"></select><div class="row"><button id="spPrev">Previous</button><button id="spNext">Next</button></div><input type="file" id="stockFile" accept=".json" hidden></div>
- <div id="v-settings" class="tile" hidden><div class="ttl">Settings and tools</div><div class="row"><button id="bind"></button></div><div class="row"><button id="undo">↩ Deshacer último blast</button></div><div class="row"><button id="save">Guardar punto sano</button><button id="load" disabled>Cargar punto sano</button></div><div class="row"><button id="exit">Cambiar juego</button></div></div>
+ <div id="v-settings" class="tile" hidden><div class="ttl">Settings and tools</div><div class="row"><button id="undo">↩ Deshacer último blast</button></div><div class="row"><button id="save">Guardar punto sano</button><button id="load" disabled>Cargar punto sano</button></div><div class="row"><button id="exit">Cambiar juego</button></div>
+  <h3 style="margin-top:16px">Atajos de teclado</h3><label style="justify-content:flex-start"><input type="checkbox" id="keysOn" checked> Activar todos los atajos</label>
+  <p class="dim">Desmarca un atajo para desactivarlo. Pulsa su tecla para cambiarlo (Esc cancela).</p><div id="keyList"></div>
+  <div class="row"><button id="keysReset">Restaurar atajos</button></div></div>
 </div>
 <div class="gamecol tile"><div class="ttl">Emulator</div><div id="stage"><div id="game"></div></div><p id="status" role="status">Pulsa el botón de inicio del emulador.</p>
-  <button id="blast2">💥 CORROMPER</button><button id="sos">🚨 EMERGENCIA: reiniciar emulador</button></div>
+  <div class="row"><button id="blast2">💥 CORROMPER</button><button id="rec">⏺ GRABAR CORRUPCIONES</button></div>
+  <p id="recInfo" hidden></p><a id="recLink" hidden>⬇ Descargar última grabación</a><button id="sos">🚨 EMERGENCIA: reiniciar emulador</button></div>
 </div></section>
 </main>
 </div>
+<script>
+// Deriva todo lo que suena (antes de que cargue el emulador) para poder grabarlo
+(() => {
+  const taps = window.rtcAudioTaps = new Map(), connect = AudioNode.prototype.connect;
+  AudioNode.prototype.connect = function (target, ...args) {
+    const result = connect.call(this, target, ...args), ctx = this.context;
+    if (ctx.createMediaStreamDestination && target === ctx.destination) {
+      if (!taps.has(ctx)) taps.set(ctx, ctx.createMediaStreamDestination());
+      connect.call(this, taps.get(ctx), ...args.slice(0, 1));
+    }
+    return result;
+  };
+})();
+</script>
 <script src="rtc-engine.js"></script>
 <script>
 // Primero los emuladores incluidos en este sitio; el CDN queda de respaldo
@@ -160,14 +179,8 @@ function endIntro() { $("intro").classList.add("out"); $("core").classList.remov
 $("intro").onclick = endIntro;
 const introTimer = setTimeout(endIntro, 3000);
 
-let sys, picked = null, bios = null, ready = false, binding = false;
+let sys, picked = null, bios = null, ready = false;
 let units = [], history = [], safe = null, clean = null, restore = null, autoOn = false, lastAuto = 0;
-const held = new Set();
-let combo = ["Tab","KeyQ"];
-try { const c = JSON.parse(localStorage.getItem("rtcCombo")); if (Array.isArray(c) && c.length) combo = c; } catch {}
-const comboName = () => combo.map(k => k.replace(/^Key|^Digit/, "")).join(" + ");
-const showBind = () => $("bind").textContent = "Tecla de Manual Blast: " + comboName();
-showBind();
 const show = id => ["s-home","s-emu","s-rom","s-play"].forEach(s => $(s).hidden = s !== id);
 const status = t => $("status").textContent = t;
 $("go").onclick = () => show("s-emu");
@@ -307,7 +320,7 @@ function startGame(recovering) {
     EJS_gameName:picked.name.replace(/\.[^.]+$/, ""), EJS_language:"es-ES", EJS_disableAutoLang:false,
     EJS_biosUrl: bios || "",
     EJS_onGameStart: () => {
-      const running = () => status("Juego en marcha. Manual Blast: " + comboName() + " o el botón.");
+      const running = () => status("Juego en marcha." + (keyText("blast") ? " Manual Blast: " + keyText("blast") + " o el botón." : ""));
       if (!restore) { ready = true; return running(); }
       // Espera a que el juego dibuje unos cuadros antes de cargar el estado
       setTimeout(() => {
@@ -321,7 +334,10 @@ function startGame(recovering) {
   loadEmulator(0);
 }
 $("sos").onclick = async () => {
-  $("sos").disabled = true; stopAuto(); clearUnits(); status("Reiniciando el emulador…");
+  $("sos").disabled = true; stopAuto(); clearUnits();
+  // guarda primero el video en curso
+  if (recorder) { status("Guardando la grabación…"); await stopRecording(); await new Promise(r => setTimeout(r, 1500)); }
+  status("Reiniciando el emulador…");
   const ok = await remember();
   if (!ok && !confirm("No se pudo guardar la recuperación. Si reinicias, tendrás que cargar el juego otra vez. ¿Reiniciar?")) { $("sos").disabled = false; return; }
   try { if (ok) sessionStorage.setItem("rtcRecover", "1"); } catch {}
@@ -337,7 +353,7 @@ function loadEmulator(i) {
   sc.onerror = () => { sc.remove(); loadEmulator(i + 1); };
   document.body.append(sc);
 }
-$("exit").onclick = () => location.reload();
+$("exit").onclick = async () => { if (recorder) { await stopRecording(); await new Promise(r => setTimeout(r, 1500)); } location.reload(); };
 
 // Ejecución
 const gm = () => window.EJS_emulator.gameManager;
@@ -429,15 +445,18 @@ slots.forEach((_, i) => {
   const b = document.createElement("button");
   b.onclick = () => {
     slot = i;
-    if (saveMode) guard(() => { slots[i] = gm().getState(); status("Estado guardado en la casilla " + (i + 1)); remember(); });
+    if (saveMode) saveSlot();
     else if ($("loadOnClick").checked && slots[i]) rewind(slots[i], "Estado cargado.");
     renderGH();
   };
   $("slots").append(b);
 });
 renderGH();
+function saveSlot() { guard(() => { slots[slot] = gm().getState(); status("Estado guardado en la casilla " + (slot + 1)); remember(); }); renderGH(); }
+function loadSlot() { slots[slot] ? rewind(slots[slot], "Estado cargado de la casilla " + (slot + 1)) : status("La casilla " + (slot + 1) + " está vacía."); }
+function pickSlot(d) { slot = (slot + d + slots.length) % slots.length; renderGH(); status("Casilla " + (slot + 1) + (slots[slot] ? " (con estado)" : " (vacía)")); }
 $("slotMode").onclick = () => { saveMode = !saveMode; $("slotMode").textContent = saveMode ? "SAVE" : "LOAD"; $("slotGo").disabled = saveMode; status(saveMode ? "Toca una casilla para guardar." : "Modo LOAD."); };
-$("slotGo").onclick = () => slots[slot] ? rewind(slots[slot], "Estado cargado.") : status("Esa casilla está vacía. Cambia a SAVE y tócala.");
+$("slotGo").onclick = loadSlot;
 // Reproduce un elemento: carga su estado base y aplica su BlastLayer
 function replay(item) {
   return guard(() => {
@@ -517,25 +536,140 @@ store("readonly", s => s.get("last")).then(d => {
   try { auto = sessionStorage.getItem("rtcRecover") === "1"; sessionStorage.removeItem("rtcRecover"); } catch {}
   if (auto) recover();
 }).catch(e => console.warn(e));
-// Combinación de teclas (Tab + Q por defecto)
-let recorded = [];
-$("bind").onclick = () => { binding = true; recorded = []; held.clear(); $("bind").textContent = "Pulsa tu combinación y suelta…"; $("bind").blur(); };
+// Atajos de teclado
+const ACTIONS = [
+  ["blast","Manual Blast","Tab+KeyQ",() => blast()],
+  ["auto","Start / Stop Auto-Corrupt","Tab+KeyA",() => $("auto").click()],
+  ["record","Grabar / detener grabación","Tab+KeyR",() => $("rec").click()],
+  ["undo","Deshacer último blast","Tab+KeyZ",() => $("undo").click()],
+  ["clear","Clear step units","Tab+KeyE",() => $("stop").click()],
+  ["slotSave","Savestate Manager: guardar casilla","Tab+KeyS",() => saveSlot()],
+  ["slotLoad","Savestate Manager: cargar casilla","Tab+KeyL",() => $("slotGo").disabled ? loadSlot() : $("slotGo").click()],
+  ["slotPrev","Savestate Manager: casilla anterior","Tab+Digit1",() => pickSlot(-1)],
+  ["slotNext","Savestate Manager: casilla siguiente","Tab+Digit2",() => pickSlot(1)],
+  ["ghCorrupt","Glitch Harvester: Corrupt","Tab+KeyC",() => $("ghCorrupt").click()],
+  ["ghRaw","Glitch Harvester: Raw to Stash","Tab+KeyT",() => $("ghRaw").click()],
+  ["ghReroll","Glitch Harvester: Reroll Selected","Tab+KeyW",() => $("ghReroll").click()],
+  ["ghToggle","Glitch Harvester: BlastLayer ON / OFF","Tab+KeyB",() => $("ghToggle").click()],
+  ["toStock","Glitch Harvester: To Stockpile","",() => $("toStock").click()],
+  ["spPrev","Stockpile Player: Previous","",() => $("spPrev").click()],
+  ["spNext","Stockpile Player: Next","",() => $("spNext").click()],
+  ["gpBack","Game Protection: Back","",() => $("gpBack").click()],
+  ["gpNow","Game Protection: Now","",() => $("gpNow").click()],
+  ["safeSave","Guardar punto sano","",() => $("save").click()],
+  ["safeLoad","Cargar punto sano","",() => $("load").click()],
+  ["sos","Emergencia: reiniciar emulador","Tab+KeyX",() => $("sos").click()]
+];
+const defaults = () => ({on: true, map: Object.fromEntries(ACTIONS.map(a => [a[0], {keys: a[2] ? a[2].split("+") : [], on: true}]))});
+let keys = defaults(), binding = null, recorded = [];
+try {
+  const old = JSON.parse(localStorage.getItem("rtcCombo"));
+  if (Array.isArray(old) && old.length) keys.map.blast.keys = old.map(String);
+  const k = JSON.parse(localStorage.getItem("rtcKeys"));
+  if (k) { keys.on = k.on !== false; ACTIONS.forEach(([id]) => { if (Array.isArray(k.map?.[id]?.keys)) keys.map[id] = {keys: k.map[id].keys.map(String), on: k.map[id].on !== false}; }); }
+} catch {}
+const saveKeys = () => { try { localStorage.setItem("rtcKeys", JSON.stringify(keys)); } catch {} };
+const pretty = list => list.map(k => k.replace(/^Key|^Digit/, "")).join(" + ");
+function keyText(id) { const k = keys.map[id]; return keys.on && k.on ? pretty(k.keys) : ""; }
+function renderKeys() {
+  $("keysOn").checked = keys.on; $("keyList").textContent = "";
+  ACTIONS.forEach(([id, name]) => {
+    const k = keys.map[id], row = document.createElement("div"), label = document.createElement("label"), box = document.createElement("input"), set = document.createElement("button"), del = document.createElement("button");
+    row.className = "key" + (keys.on && k.on ? "" : " off"); row.dataset.id = id;
+    box.type = "checkbox"; box.checked = k.on; box.onchange = () => { k.on = box.checked; saveKeys(); renderKeys(); };
+    label.append(box, " " + name);
+    set.textContent = binding === id ? "Pulsa y suelta…" : pretty(k.keys) || "Sin asignar";
+    set.onclick = () => { binding = id; recorded = []; held.clear(); renderKeys(); document.activeElement?.blur(); };
+    del.textContent = "✕"; del.title = "Quitar tecla"; del.onclick = () => { k.keys = []; saveKeys(); renderKeys(); };
+    row.append(label, set, del); $("keyList").append(row);
+  });
+}
+const held = new Set(), swallowed = new Set();
+$("keysOn").onchange = () => { keys.on = $("keysOn").checked; saveKeys(); renderKeys(); };
+$("keysReset").onclick = () => { keys = defaults(); binding = null; try { localStorage.removeItem("rtcCombo"); } catch {} saveKeys(); renderKeys(); };
+renderKeys();
+const swallow = e => { e.preventDefault(); e.stopImmediatePropagation(); };
 addEventListener("keydown", e => {
   if ($("s-play").hidden) return;
   held.add(e.code);
-  if (binding) { e.preventDefault(); e.stopImmediatePropagation(); if (!recorded.includes(e.code)) recorded.push(e.code); return; }
-  const match = combo.includes(e.code) && combo.every(k => held.has(k));
-  if (combo.includes("Tab") && e.code === "Tab") e.preventDefault();
-  if (match) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) blast(); }
+  if (binding) {
+    swallow(e);
+    if (e.code === "Escape") { binding = null; recorded = []; renderKeys(); }
+    else if (!recorded.includes(e.code)) recorded.push(e.code);
+    return;
+  }
+  if (!keys.on) return;
+  const active = ACTIONS.filter(([id]) => keys.map[id].on && keys.map[id].keys.length);
+  if (e.code === "Tab" && active.some(([id]) => keys.map[id].keys.includes("Tab"))) e.preventDefault();
+  // al escribir en una casilla, las teclas sueltas no disparan acciones
+  const typing = e.target.matches?.("input:not([type=checkbox]):not([type=range]), textarea, select");
+  const match = active.map(a => [a, keys.map[a[0]].keys]).filter(([, c]) => c.includes(e.code) && c.every(k => held.has(k)) && !(typing && c.length === 1))
+    .sort((x, y) => y[1].length - x[1].length)[0];
+  if (match) { swallow(e); swallowed.add(e.code); if (!e.repeat) match[0][3](); }
 }, true);
 addEventListener("keyup", e => {
   held.delete(e.code);
+  if (swallowed.delete(e.code)) swallow(e);
   if (binding && recorded.length) {
-    binding = false; combo = recorded; showBind();
-    try { localStorage.setItem("rtcCombo", JSON.stringify(combo)); } catch {}
+    const same = [...recorded].sort().join();
+    // una combinación solo puede pertenecer a una acción
+    Object.values(keys.map).forEach(k => { if ([...k.keys].sort().join() === same) k.keys = []; });
+    keys.map[binding] = {keys: recorded, on: true}; binding = null; recorded = []; saveKeys(); renderKeys();
   }
 }, true);
-addEventListener("blur", () => held.clear());
+addEventListener("blur", () => { held.clear(); swallowed.clear(); });
+
+// Grabación de la pantalla del emulador con su audio
+let recorder = null, recStopped = null, recUrl = null;
+const TYPES = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+function startRecording() {
+  if (!ready) return status("Primero inicia el juego.");
+  try {
+    const canvas = window.EJS_emulator.canvas;
+    const type = window.MediaRecorder && TYPES.find(t => MediaRecorder.isTypeSupported(t));
+    if (!type || !canvas.captureStream) throw new Error("Este navegador no puede grabar en WebM. Prueba con Chrome, Edge o Firefox.");
+    const video = canvas.captureStream(60), stream = new MediaStream(video.getVideoTracks());
+    const taps = [...window.rtcAudioTaps].filter(([ctx]) => ctx.state !== "closed");
+    let mixer = null;
+    if (taps.length) {
+      taps.forEach(([ctx]) => ctx.resume().catch(() => {}));
+      let track = taps[0][1].stream.getAudioTracks()[0];
+      if (taps.length > 1) {
+        mixer = new AudioContext(); const out = mixer.createMediaStreamDestination();
+        taps.forEach(([, t]) => mixer.createMediaStreamSource(t.stream).connect(out));
+        track = out.stream.getAudioTracks()[0];
+      }
+      stream.addTrack(track.clone());
+    }
+    const chunks = [], rec = new MediaRecorder(stream, {mimeType: type, videoBitsPerSecond: 8000000, audioBitsPerSecond: 192000});
+    const started = Date.now();
+    const clock = setInterval(() => {
+      const t = Math.floor((Date.now() - started) / 1000);
+      $("recInfo").textContent = "🔴 Grabando " + String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0") + (taps.length ? " · con audio" : " · SIN audio");
+    }, 250);
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    recStopped = new Promise(done => rec.onstop = () => {
+      clearInterval(clock); stream.getTracks().forEach(t => t.stop()); mixer?.close();
+      recorder = null; $("rec").textContent = "⏺ GRABAR CORRUPCIONES"; $("rec").classList.remove("on"); $("rec").disabled = false;
+      if (!chunks.length) { $("recInfo").textContent = "La grabación quedó vacía."; return done(); }
+      if (recUrl) URL.revokeObjectURL(recUrl);
+      recUrl = URL.createObjectURL(new Blob(chunks, {type: "video/webm"}));
+      const link = $("recLink");
+      link.href = recUrl; link.download = "corrupcion-" + new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + ".webm"; link.hidden = false;
+      link.click(); $("recInfo").textContent = "Grabación lista. Si no se descargó, usa el enlace."; done();
+    });
+    rec.onerror = e => { console.warn(e); status("Error al grabar; intento guardar lo grabado."); };
+    rec.start(1000); recorder = rec;
+    $("rec").textContent = "⏹ DETENER Y DESCARGAR"; $("rec").classList.add("on"); $("recInfo").hidden = false;
+  } catch (e) { console.error(e); status("No se pudo grabar: " + e.message); }
+}
+function stopRecording() {
+  if (!recorder) return Promise.resolve();
+  $("rec").disabled = true; if (recorder.state !== "inactive") recorder.stop();
+  return recStopped;
+}
+$("rec").onclick = () => recorder ? stopRecording() : startRecording();
+addEventListener("beforeunload", e => { if (recorder) e.preventDefault(); });
 </script>
 </body>
 </html>
