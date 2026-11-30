@@ -38,6 +38,7 @@ Engine propia (no es de RTCV), solo para Nintendo 64. Busca en la RDRAM datos co
 - **Colisiones: pendientes torcidas:** inclina suelos.
 - **Colisiones: tipo de suelo:** resbaladizo, hielo, arena movediza o, en caótico, lava.
 - **Corromper TODO:** aplica de una vez cada tipo que encuentre: gráficos, audio y colisiones.
+- **Todo menos colisiones:** lo mismo, pero sin tocar las colisiones. Está en el menú y como botón.
 
 Las colisiones usan el formato de Super Mario 64 (comprobado en la descompilación n64decomp/sm64); otros juegos suelen usar otro.
 

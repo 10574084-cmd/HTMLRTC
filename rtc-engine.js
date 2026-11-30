@@ -444,7 +444,7 @@ const RTC = (() => {
 
   const GFX = {models: [findModels, stretch, "modelos"], textures: [findTextures, paint, "texturas"], scales: [findScales, rescale, "escalas"]};
   const SOUND = {timbre: ["books", timbre], pitch: ["tunings", retune], swap: ["books", cross]};
-  const GROUPS = {mix: Object.keys(GFX), audio: Object.keys(SOUND), collision: Object.keys(COLLISION), all: [...Object.keys(GFX), ...Object.keys(SOUND), ...Object.keys(COLLISION)]};
+  const GROUPS = {mix: Object.keys(GFX), audio: Object.keys(SOUND), collision: Object.keys(COLLISION), nocol: [...Object.keys(GFX), ...Object.keys(SOUND)], all: [...Object.keys(GFX), ...Object.keys(SOUND), ...Object.keys(COLLISION)]};
   const instruments = (s, core = "n64") => { const map = memoryMap(s, core); return map ? findAudio(s, map[0].a).books : []; };
   function n64graphics(s, o) {
     const map = memoryMap(s, "n64");
@@ -463,7 +463,7 @@ const RTC = (() => {
     }).filter(k => k.found.length);
     const count = Math.min(o.intensity, 200), layer = [], run = k => layer.push(...k.apply(s, R, k.found, o, level, k.all));
     // "todo" aplica la intensidad a cada tipo; los demás la reparten
-    if (o.gfxMode === "all") kinds.forEach(k => { for (let i = 0; i < count; i++) run(k); });
+    if (o.gfxMode === "all" || o.gfxMode === "nocol") kinds.forEach(k => { for (let i = 0; i < count; i++) run(k); });
     else if (kinds.length) for (let i = 0; i < count; i++) run(pick(kinds));
     if (!layer.length) {
       if (only !== null) throw new Error("Ese instrumento no tiene datos para este modo. Vuelve a buscar instrumentos o prueba el modo Instrumentos: timbre");

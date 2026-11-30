@@ -102,13 +102,13 @@ input[type=range]{width:100%;padding:0;background:transparent}
     <label>Alignment: <input type="number" id="alignment" min="0" max="7" value="0"></label>
     <div data-e="nightmare"><p>Replaces or edits values</p><label>Blast type: <select id="algo"><option>RANDOM</option><option>RANDOMTILT</option><option>TILT</option></select></label></div>
     <div data-e="n64gfx"><p>Corrompe gráficos, audio y colisiones (las colisiones, en formato Super Mario 64). Usa Intensity de 3 a 10 y espera a estar dentro de un nivel o carrera. Busca en toda la RDRAM: no usa los Memory Domains.</p>
-      <label>Qué corromper <select id="gfxMode"><option value="mix">Gráficos (mezcla)</option><option value="models">Modelos (estirar partes)</option><option value="textures">Texturas (manchas blancas y glitches)</option><option value="scales">Escalas (cosas estiradas)</option><option value="audio">Audio (mezcla)</option><option value="timbre">Instrumentos: timbre</option><option value="pitch">Instrumentos: tono (agudo o grave)</option><option value="swap">Instrumentos: cruzados</option><option value="collision">Colisiones (mezcla)</option><option value="colghost">Colisiones: atravesar</option><option value="colheight">Colisiones: suelos invisibles</option><option value="coltilt">Colisiones: pendientes torcidas</option><option value="coltype">Colisiones: tipo de suelo</option><option value="all">TODO (gráficos, audio y colisiones)</option></select></label>
+      <label>Qué corromper <select id="gfxMode"><option value="mix">Gráficos (mezcla)</option><option value="models">Modelos (estirar partes)</option><option value="textures">Texturas (manchas blancas y glitches)</option><option value="scales">Escalas (cosas estiradas)</option><option value="audio">Audio (mezcla)</option><option value="timbre">Instrumentos: timbre</option><option value="pitch">Instrumentos: tono (agudo o grave)</option><option value="swap">Instrumentos: cruzados</option><option value="collision">Colisiones (mezcla)</option><option value="colghost">Colisiones: atravesar</option><option value="colheight">Colisiones: suelos invisibles</option><option value="coltilt">Colisiones: pendientes torcidas</option><option value="coltype">Colisiones: tipo de suelo</option><option value="all">TODO (gráficos, audio y colisiones)</option><option value="nocol">TODO menos colisiones</option></select></label>
       <label>Instrumento (solo audio) <select id="gfxInstrument"><option value="">Todos (al azar)</option></select></label>
       <div class="row"><button id="gfxFind">🔎 Buscar instrumentos</button></div>
       <label>Fuerza <select id="gfxStrength"><option value="soft">Suave</option><option value="medium" selected>Media</option><option value="wild">Caótica</option></select></label>
       <label><span>Mantener los cambios (puede dar tirones)</span><input type="checkbox" id="gfxHold"></label>
       <p>⚠ El audio corrupto puede sonar muy fuerte: baja el volumen antes de probar.</p>
-      <div class="row"><button id="gfxAll">💥 CORROMPER TODO</button></div></div>
+      <div class="row"><button id="gfxAll">💥 CORROMPER TODO</button><button id="gfxNoCol">💥 TODO MENOS COLISIONES</button></div></div>
     <div data-e="hellgenie"><p>Edits values and makes them keep their value</p></div>
     <div data-e="nightmare hellgenie custom"><label>Minimum Value <input id="min" value="0"></label><label>Maximum Value <input id="max" value="255"></label></div>
     <div data-e="distortion"><p>Backups values and restores them later</p><label>Distortion delay: <input type="number" id="distortionDelay" min="1" max="65535" value="50"></label><button id="resync">Resync Distortion Engine</button></div>
@@ -539,6 +539,7 @@ function stopAuto() { stopChaos(); autoOn = false; $("auto").textContent = "▶ 
 $("blast").onclick = $("blast2").onclick = () => blast();
 // TODO siempre usa todos los instrumentos
 $("gfxAll").onclick = () => blast(false, {engine: "n64gfx", gfxMode: "all", gfxInstrument: ""});
+$("gfxNoCol").onclick = () => blast(false, {engine: "n64gfx", gfxMode: "nocol", gfxInstrument: ""});
 $("gfxFind").onclick = () => guard(() => {
   const found = RTC.instruments(gm().getState(), sys[1]), list = $("gfxInstrument"), chosen = list.value;
   list.length = 1;
