@@ -33,7 +33,13 @@ Engine propia (no es de RTCV), solo para Nintendo 64. Busca en la RDRAM datos co
 - **Instrumentos, tono:** cambia la afinación para que suene más agudo o grave.
 - **Instrumentos cruzados:** dos instrumentos se reconstruyen con los coeficientes del otro.
 - **Instrumento por separado:** con Buscar instrumentos se elige uno de la lista. Van numerados, sin nombres.
-- **Corromper TODO:** aplica de una vez cada tipo que encuentre, gráficos y audio.
+- **Colisiones: atravesar:** baja suelos, sube techos y desactiva paredes en un grupo de triángulos.
+- **Colisiones: suelos invisibles:** deja la colisión más arriba o más abajo que el dibujo.
+- **Colisiones: pendientes torcidas:** inclina suelos.
+- **Colisiones: tipo de suelo:** resbaladizo, hielo, arena movediza o, en caótico, lava.
+- **Corromper TODO:** aplica de una vez cada tipo que encuentre: gráficos, audio y colisiones.
+
+Las colisiones usan el formato de Super Mario 64 (comprobado en la descompilación n64decomp/sm64); otros juegos suelen usar otro.
 
 Los modos de audio no cambian punteros ni longitudes, y el tono tiene un tope, para reducir los crasheos. El tono busca el formato de audio que usan juegos como Super Mario 64; no sirven para todos. El audio se ha probado solo con datos simulados, y puede sonar muy fuerte.
 

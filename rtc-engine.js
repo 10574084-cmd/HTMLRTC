@@ -385,20 +385,78 @@ const RTC = (() => {
     return [...bookUnits(R, a, b.coefs.slice(0, n), o), ...bookUnits(R, b, a.coefs.slice(0, n), o)];
   }
 
+  // Colisiones al estilo de Super Mario 64 (struct Surface, 48 bytes): tipo, límites en Y, tres vértices, normal y distancia.
+  // Solo se acepta si todo cuadra: normal de largo 1, límites = vértices ± 5 y los tres vértices sobre el mismo plano
+  function findCollisions(s, R) {
+    const view = new DataView(s.buffer, s.byteOffset + R, RDRAM), out = [];
+    for (let k = 0x400; k + 48 <= RDRAM; k += 4) {
+      const nx = view.getFloat32(k + 28, true);
+      if (!(nx >= -1.001 && nx <= 1.001)) continue;
+      const ny = view.getFloat32(k + 32, true), nz = view.getFloat32(k + 36, true);
+      if (!(Math.abs(nx * nx + ny * ny + nz * nz - 1) < 0.01)) continue;
+      const oo = view.getFloat32(k + 40, true), v = [0, 1, 2].map(i => [0, 1, 2].map(j => s16(s, R, k + 10 + i * 6 + j * 2)));
+      const ys = v.map(p => p[1]), lower = s16(s, R, k + 6), upper = s16(s, R, k + 8);
+      if (lower !== Math.min(...ys) - 5 || upper !== Math.max(...ys) + 5) continue;
+      if (!v.every(p => Math.abs(nx * p[0] + ny * p[1] + nz * p[2] + oo) < 4)) continue;
+      out.push({k, type: s16(s, R, k) & 0xFFFF, n: [nx, ny, nz], oo, v});
+    }
+    return out;
+  }
+  const short = (R, c, v, o) => gfxUnit(R + (c ^ 2), [v & 255, (v >> 8) & 255], o);
+  const float = (R, c, v, o) => { const raw = new Uint8Array(4); new DataView(raw.buffer).setFloat32(0, v, true); return gfxUnit(R + c, Array.from(raw), o); };
+  const isFloor = t => t.n[1] > 0.01, isCeiling = t => t.n[1] < -0.01;
+  // Un parche: triángulos seguidos en memoria, que suelen estar juntos en el nivel
+  function patch(list, level, fits) {
+    const usable = list.filter(t => !t.used && fits(t));
+    if (!usable.length) return [];
+    const size = [4, 12, 35][level], from = rnd(Math.max(1, usable.length - size + 1));
+    return usable.slice(from, from + size).map(t => (t.used = true, t));
+  }
+  // Atravesar: baja suelos, sube techos y desactiva paredes
+  function ghost(s, R, list, o, level) {
+    return patch(list, level, () => true).flatMap(t => isFloor(t) || isCeiling(t)
+      ? [float(R, t.k + 40, t.oo + 3000 * Math.abs(t.n[1]), o)]
+      : [short(R, t.k + 6, 32767, o), short(R, t.k + 8, -32768, o)]);
+  }
+  // Suelos invisibles: la colisión queda más arriba o más abajo que el dibujo
+  function lift(s, R, list, o, level) {
+    const height = between(...[[30, 70], [80, 250], [250, 800]][level]) * (Math.random() < 0.5 ? -1 : 1);
+    return patch(list, level, isFloor).map(t => float(R, t.k + 40, t.oo - height * t.n[1], o));
+  }
+  // Pendientes torcidas: inclina la colisión sin mover su centro
+  function tilt(s, R, list, o, level) {
+    const amount = [0.15, 0.4, 0.9][level], dx = between(-amount, amount), dz = between(-amount, amount);
+    return patch(list, level, isFloor).flatMap(t => {
+      let n = [t.n[0] + dx, t.n[1], t.n[2] + dz];
+      const size = Math.hypot(...n); n = n.map(x => x / size);
+      if (n[1] < 0.2) return [];
+      const center = [0, 1, 2].map(j => (t.v[0][j] + t.v[1][j] + t.v[2][j]) / 3);
+      return [...n.map((x, j) => float(R, t.k + 28 + j * 4, x, o)), float(R, t.k + 40, -(n[0] * center[0] + n[1] * center[1] + n[2] * center[2]), o)];
+    });
+  }
+  // Tipo de suelo. Solo toca suelos normales, para no romper puertas, warps ni cintas
+  const PLAIN_FLOORS = [0x00, 0x13, 0x14, 0x15, 0x29, 0x2E, 0x30];
+  function surface(s, R, list, o, level) {
+    const soft = [0x14, 0x15, 0x29], medium = [0x13, 0x2E, 0x21, 0x14], kind = pick([soft, medium, [...medium, 0x01, 0x30]][level]);
+    return patch(list, level, t => isFloor(t) && PLAIN_FLOORS.includes(t.type)).map(t => short(R, t.k, kind, o));
+  }
+  const COLLISION = {colghost: ghost, colheight: lift, coltilt: tilt, coltype: surface};
+
   const GFX = {models: [findModels, stretch, "modelos"], textures: [findTextures, paint, "texturas"], scales: [findScales, rescale, "escalas"]};
   const SOUND = {timbre: ["books", timbre], pitch: ["tunings", retune], swap: ["books", cross]};
-  const GROUPS = {mix: Object.keys(GFX), audio: Object.keys(SOUND), all: [...Object.keys(GFX), ...Object.keys(SOUND)]};
+  const GROUPS = {mix: Object.keys(GFX), audio: Object.keys(SOUND), collision: Object.keys(COLLISION), all: [...Object.keys(GFX), ...Object.keys(SOUND), ...Object.keys(COLLISION)]};
   const instruments = (s, core = "n64") => { const map = memoryMap(s, core); return map ? findAudio(s, map[0].a).books : []; };
   function n64graphics(s, o) {
     const map = memoryMap(s, "n64");
     if (!map) throw new Error("La N64 Engine solo funciona con juegos de Nintendo 64");
     const R = map[0].a, level = {soft: 0, medium: 1, wild: 2}[o.gfxStrength] ?? 1;
-    const ids = GROUPS[o.gfxMode] || (GFX[o.gfxMode] || SOUND[o.gfxMode] ? [o.gfxMode] : GROUPS.mix);
+    const ids = GROUPS[o.gfxMode] || (GFX[o.gfxMode] || SOUND[o.gfxMode] || COLLISION[o.gfxMode] ? [o.gfxMode] : GROUPS.mix);
     // se puede elegir un solo instrumento (la dirección de su libro)
     const only = o.gfxInstrument ? Number(o.gfxInstrument) : null;
-    let audio = null;
+    let audio = null, collisions = null;
     const kinds = ids.map(id => {
       if (GFX[id]) return {found: GFX[id][0](s, R), apply: GFX[id][1]};
+      if (COLLISION[id]) { collisions ||= findCollisions(s, R); return {found: collisions, apply: COLLISION[id]}; }
       audio ||= findAudio(s, R);
       const [key, apply] = SOUND[id], all = audio[key];
       return {found: only === null ? all : all.filter(x => (x.book ?? x.k) === only), apply, all};
@@ -472,6 +530,6 @@ const RTC = (() => {
     return layer.map(u => u.source === "value" ? {...u, value: randomBytes(u.n)}
       : u.src !== u.a && ds.length ? {...u, src: target(ds, u.n, u.a % u.n)} : {...u});
   }
-  return {domain, domains, memoryMap, findModels, findTextures, findScales, findAudio, instruments, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
+  return {domain, domains, memoryMap, findModels, findTextures, findScales, findAudio, findCollisions, instruments, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
 })();
 if (typeof module !== "undefined") module.exports = RTC;
