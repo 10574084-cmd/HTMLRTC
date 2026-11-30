@@ -16,7 +16,17 @@ Las áreas se localizan dentro del savestate de cada núcleo y se pueden corromp
 | GBA | EWRAM, IWRAM, VRAM, PALRAM, OAM |
 | Genesis | 68K RAM, Z80 RAM, VRAM, CRAM, VSRAM, SAT |
 | PS1 | MainRAM, Scratchpad, VRAM, SPU RAM |
-| N64 | RDRAM (en dos mitades de 4 MB), RSP DMEM, RSP IMEM. Calculado desde el código fuente, sin probar con un juego real |
+| N64 | RDRAM (en dos mitades de 4 MB), RSP DMEM, RSP IMEM. RDRAM comprobada con una ROM casera; sin probar con un juego comercial |
 | MAME / Neo Geo | Sin mapa: tramos en % del savestate |
 
 El botón **System Bus (solo RAM)** marca la RAM que ve la CPU. No incluye la ROM, porque el savestate no la guarda.
+
+## N64 Graphics Engine
+
+Engine propia (no es de RTCV), solo para Nintendo 64. Busca en la RDRAM datos con forma de gráficos:
+
+- **Modelos:** grupos de vértices. Mueve solo una parte, para estirar puntas como orejas o manos.
+- **Texturas:** bloques de imagen RGBA de 16 bits. Pinta de blanco las zonas oscuras, invierte colores, corre la imagen o repite franjas.
+- **Escalas:** tres números iguales seguidos. Cambia uno o dos para estirar o aplastar.
+
+La detección es por aproximación: no sabe qué objeto es cada dato. Probada con datos simulados dentro del emulador, no con un juego comercial.

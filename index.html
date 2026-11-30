@@ -101,6 +101,10 @@ input[type=range]{width:100%;padding:0;background:transparent}
     <label>Engine Precision: <select id="precision"><option value="1">8-bit</option><option value="2">16-bit</option><option value="4">32-bit</option><option value="8">64-bit</option></select></label>
     <label>Alignment: <input type="number" id="alignment" min="0" max="7" value="0"></label>
     <div data-e="nightmare"><p>Replaces or edits values</p><label>Blast type: <select id="algo"><option>RANDOM</option><option>RANDOMTILT</option><option>TILT</option></select></label></div>
+    <div data-e="n64gfx"><p>Deforma partes de modelos, glitchea texturas y estira escalas. Usa Intensity de 3 a 10 y espera a estar dentro de un nivel o carrera. Busca en toda la RDRAM: no usa los Memory Domains.</p>
+      <label>Qué corromper <select id="gfxMode"><option value="mix">Mezcla</option><option value="models">Modelos (estirar partes)</option><option value="textures">Texturas (manchas blancas y glitches)</option><option value="scales">Escalas (cosas estiradas)</option></select></label>
+      <label>Fuerza <select id="gfxStrength"><option value="soft">Suave</option><option value="medium" selected>Media</option><option value="wild">Caótica</option></select></label>
+      <label><span>Mantener los cambios (puede dar tirones)</span><input type="checkbox" id="gfxHold"></label></div>
     <div data-e="hellgenie"><p>Edits values and makes them keep their value</p></div>
     <div data-e="nightmare hellgenie custom"><label>Minimum Value <input id="min" value="0"></label><label>Maximum Value <input id="max" value="255"></label></div>
     <div data-e="distortion"><p>Backups values and restores them later</p><label>Distortion delay: <input type="number" id="distortionDelay" min="1" max="65535" value="50"></label><button id="resync">Resync Distortion Engine</button></div>
@@ -203,7 +207,7 @@ const SYS = [
  ["MAME","mame",".zip","Usa romsets compatibles con MAME 2003-Plus y no cambies el nombre del .zip. No todos los juegos funcionan."],
  ["Neo Geo","arcade",".zip","Usa romsets compatibles con FinalBurn Neo sin renombrarlos. Normalmente necesitas neogeo.zip como BIOS.","BIOS: neogeo.zip"]
 ];
-const NAMES = {nightmare:"Nightmare Engine",hellgenie:"Hellgenie Engine",distortion:"Distortion Engine",freeze:"Freeze Engine",pipe:"Pipe Engine",vector:"Vector Engine",cluster:"Cluster Engine",custom:"Custom Engine"};
+const NAMES = {nightmare:"Nightmare Engine",hellgenie:"Hellgenie Engine",distortion:"Distortion Engine",freeze:"Freeze Engine",pipe:"Pipe Engine",vector:"Vector Engine",cluster:"Cluster Engine",custom:"Custom Engine",n64gfx:"N64 Graphics Engine (solo N64)"};
 const $ = id => document.getElementById(id);
 // Intro
 function endIntro() { $("intro").classList.add("out"); $("core").classList.remove("waiting"); setTimeout(() => $("intro").hidden = true, 900); }
@@ -274,7 +278,8 @@ $("listFile").onchange = async e => {
 function engineChanged() {
   const e = $("engine").value;
   document.querySelectorAll("[data-e]").forEach(d => d.hidden = !d.dataset.e.split(" ").includes(e));
-  $("precision").disabled = e === "cluster" || (e === "vector" && !$("unlockPrecision").checked);
+  $("alignment").disabled = e === "n64gfx";
+  $("precision").disabled = e === "n64gfx" || e === "cluster" || (e === "vector" && !$("unlockPrecision").checked);
 }
 $("engine").onchange = $("unlockPrecision").onchange = engineChanged;
 $("precision").onchange = () => { $("max").value = ((1n << BigInt(8 * $("precision").value)) - 1n).toString(); $("min").value = "0"; };
@@ -315,7 +320,7 @@ function showDomains(map, recovering) {
     c.onchange = () => chooseDomains([...$("memBox").querySelectorAll("input:checked")].map(x => x.value));
     l.append(d.name + " — " + sizeText(d.n), c); $("memBox").append(l);
   });
-  $("domNote").textContent = "Áreas de " + sys[0] + ". Marca solo las que quieras corromper." + (sys[1] === "n64" ? " El mapa de N64 está sin probar con un juego real." : "");
+  $("domNote").textContent = "Áreas de " + sys[0] + ". Marca solo las que quieras corromper." + (sys[1] === "n64" ? " El mapa de N64 solo se ha probado con ROMs caseras." : "");
   // N64 y PS1 empiezan con el rango propio: toda su RAM principal incluye el código y se cuelga mucho
   if (!recovering && !memTouched) {
     $("mem").value = map.filter(d => d.main).map(d => d.id).join(",");
@@ -337,7 +342,7 @@ function findDomains(recovering) {
 
 const SETTINGS = ["engine","precision","alignment","intensity","errorDelay","radius","algo","min","max","distortionDelay","maxInfinite","lockUnits","clearOnRewind","limiterList","valueList","unlockPrecision",
   "clusterList","chunkSize","method","modifier","clusterDir","splitUnits","filterAll","unitSource","valueSource","customValueList","storeAddress","storeTime","storeType","delay","lifetime","loop","tilt","customLimiter","limiterTime","inverted",
-  "useCustom","from","to","mem",...BLOCKS.map((_, i) => "dom" + i)];
+  "useCustom","from","to","mem","gfxMode","gfxStrength","gfxHold",...BLOCKS.map((_, i) => "dom" + i)];
 const getSettings = () => Object.fromEntries(SETTINGS.map(id => [id, $(id).type === "checkbox" ? $(id).checked : $(id).value]));
 function setSettings(o) {
   SETTINGS.forEach(id => { if (o && id in o) { if ($(id).type === "checkbox") $(id).checked = o[id]; else $(id).value = o[id]; } });
@@ -496,7 +501,7 @@ function applyLayer(s, layer, o) {
   if (result.changed) gm().loadState(s);
   if (!$("lockUnits").checked) {
     units = units.concat(added);
-    let extra = units.filter(persistent).length - o.maxInfinite;
+    let extra = units.filter(persistent).length - (o.engine === "n64gfx" ? Math.max(o.maxInfinite, 1000) : o.maxInfinite);
     units = units.filter(u => !(persistent(u) && extra-- > 0));
   } else units = units.concat(added.filter(u => !persistent(u)));
   refresh(); return before;
@@ -603,7 +608,7 @@ $("ghRaw").onclick = () => guard(() => addStash({name: "Raw " + (serial++), stat
 const selected = () => stash[$("stash").selectedIndex];
 $("ghReroll").onclick = () => guard(() => {
   const x = selected(); if (!x) return status("Selecciona algo en Stash History.");
-  const item = {name: x.name.replace(/ ↻$/, "") + " ↻", state: x.state, layer: RTC.reroll(x.layer, x.state, opts().ranges)};
+  const item = {name: x.name.replace(/ ↻$/, "") + " ↻", state: x.state, layer: x.layer.some(u => u.gfx) ? RTC.generate(x.state, {...opts(), engine: "n64gfx"}) : RTC.reroll(x.layer, x.state, opts().ranges)};
   if (replay(item)) addStash(item);
 });
 $("ghToggle").onclick = () => {
@@ -830,6 +835,7 @@ $("fStart").onclick = () => {
 $("fResume").onclick = () => { const d = savedZones(); if (d) beginFinder(d.items, d.index); };
 function testZone() {
   if (!finder) return status("Primero inicia una búsqueda.");
+  if ($("engine").value === "n64gfx") return status("El buscador de zonas no sirve con la N64 Graphics Engine. Elige otro engine.");
   guard(() => {
     stopAuto(); clearUnits();
     const z = finder.items[finder.index], o = {...opts(), ranges: [[z.from, z.to]]};
@@ -875,7 +881,7 @@ $("fPreset").onclick = () => {
 let chaosTimer = null, chaosSaved = null;
 Object.entries(NAMES).forEach(([id, name]) => {
   const l = document.createElement("label"), c = document.createElement("input");
-  c.type = "checkbox"; c.value = id; c.checked = !["custom","vector","cluster"].includes(id);
+  c.type = "checkbox"; c.value = id; c.checked = !["custom","vector","cluster","n64gfx"].includes(id);
   l.append(name, c); $("cEngines").append(l);
 });
 function stopChaos() {

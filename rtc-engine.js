@@ -195,8 +195,131 @@ const RTC = (() => {
   }
   const PERSISTENT = o => ["hellgenie", "freeze", "pipe"].includes(o.engine) || (o.engine === "custom" && o.lifetime === 0);
 
+  // N64 Graphics Engine (propia, no es de RTCV). Busca en la RDRAM datos con forma de gráficos y cambia solo esos.
+  // La RDRAM está guardada en palabras de 32 bits invertidas: un valor de 16 bits en la dirección c de la consola está en c ^ 2.
+  const RDRAM = 0x800000;
+  const s16 = (s, R, c) => { const p = R + (c ^ 2); return (s[p] | s[p+1] << 8) << 16 >> 16; };
+  // Vértices (estructura Vtx de 16 bytes: x, y, z, flag = 0, s, t, r, g, b, a). Se exige a = 255 y varios seguidos
+  function findModels(s, R) {
+    const out = [];
+    const valid = k => s[R+k+12] === 255 && !s[R+k+4] && !s[R+k+5] &&
+      Math.abs(s16(s, R, k)) <= 12000 && Math.abs(s16(s, R, k+2)) <= 12000 && Math.abs(s16(s, R, k+4)) <= 12000;
+    for (const phase of [0, 8]) {
+      let start = -1;
+      for (let k = 0x400 + phase; k <= RDRAM; k += 16) {
+        if (k + 16 <= RDRAM && valid(k)) { if (start < 0) start = k; continue; }
+        if (start < 0) continue;
+        const count = (k - start) / 16;
+        if (count >= 4) {
+          const points = Array.from({length: count}, (_, i) => [0, 2, 4].map(j => s16(s, R, start + i * 16 + j)));
+          const extent = Math.max(...[0, 1, 2].map(j => points.reduce((m, p) => Math.max(m, p[j]), -32768) - points.reduce((m, p) => Math.min(m, p[j]), 32767)));
+          if (extent >= 8 && new Set(points.slice(0, 64).map(String)).size >= 3) out.push({k: start, points});
+        }
+        start = -1;
+      }
+    }
+    return out;
+  }
+  // Texturas RGBA 5551 opacas: casi todos los píxeles con el bit alfa, colores variados y suaves
+  function findTextures(s, R) {
+    const good = [];
+    for (let k = 0x400; k + 512 <= RDRAM; k += 512) {
+      let alpha = 0, rough = 0, last = -1, miss = 0; const colors = new Set();
+      for (let i = 0; i < 512 && miss <= 6; i += 2) {
+        const v = s[R+k+i] | s[R+k+i+1] << 8, red = v >> 11;
+        if (v & 1) alpha++; else miss++;
+        if (last >= 0) rough += Math.abs(red - last);
+        last = red; if (colors.size < 8) colors.add(v);
+      }
+      if (alpha >= 250 && colors.size >= 8 && rough <= 255 * 5) good.push(k);
+    }
+    // los tramos enormes y seguidos suelen ser el framebuffer, que se redibuja solo
+    const out = [];
+    for (let i = 0, j; i < good.length; i = j) {
+      for (j = i + 1; j < good.length && good[j] === good[j-1] + 512; j++);
+      if (j - i <= 64) for (let n = i; n < j; n++) out.push({k: good[n], left: j - n});
+    }
+    return out;
+  }
+  // Escalas: exactamente tres floats iguales seguidos (como un vector de escala 1, 1, 1)
+  function findScales(s, R) {
+    const out = [], view = new DataView(s.buffer, s.byteOffset + R, RDRAM);
+    for (let k = 0x400; k + 16 <= RDRAM; k += 4) {
+      const raw = view.getUint32(k, true);
+      if (raw < 0x3D4CCCCD || raw > 0x41A00000) continue;
+      if (view.getUint32(k + 4, true) === raw && view.getUint32(k + 8, true) === raw && view.getUint32(k - 4, true) !== raw && view.getUint32(k + 12, true) !== raw)
+        out.push({k, value: view.getFloat32(k, true)});
+    }
+    return out;
+  }
+  const pick = a => a[rnd(a.length)];
+  const between = (a, b) => a + Math.random() * (b - a);
+  const gfxUnit = (a, value, o) => unit({a, n: value.length, value, life: o.gfxHold ? 0 : 1, gfx: true});
+  // Estira solo una parte de un modelo (una oreja, una punta) y deja el resto igual
+  function stretch(s, R, models, o, level) {
+    // los modelos con más vértices salen más veces
+    let roll = rnd(models.reduce((n, m) => n + m.points.length, 0)), model = models[0];
+    for (const m of models) { model = m; if ((roll -= m.points.length) < 0) break; }
+    const first = Math.max(0, rnd(model.points.length) - 16), points = model.points.slice(first, first + 32);
+    const axes = [0, 1, 2], mean = axes.map(j => points.reduce((n, p) => n + p[j], 0) / points.length);
+    const extent = Math.max(8, ...axes.map(j => Math.max(...points.map(p => p[j])) - Math.min(...points.map(p => p[j]))));
+    const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const tip = pick(points), part = points.map(p => dist(p, tip) <= extent * [0.15, 0.22, 0.35][level]);
+    let dir = axes.map(j => tip[j] - mean[j]), size = Math.hypot(...dir);
+    if (size < 1) { const j = rnd(3); dir = axes.map(i => +(i === j)); size = 1; }
+    const push = extent * [between(0.4, 0.9), between(1, 2.2), between(2.5, 6)][level];
+    const shift = dir.map(v => Math.round(v / size * push)), out = [];
+    points.forEach((p, i) => {
+      if (!part[i]) return;
+      for (const j of axes) {
+        const v = Math.max(-32768, Math.min(32767, p[j] + shift[j])) & 0xFFFF;
+        if (shift[j]) out.push(gfxUnit(R + ((model.k + (first + i) * 16 + j * 2) ^ 2), [v & 255, v >> 8], o));
+      }
+    });
+    return out;
+  }
+  function paint(s, R, textures, o, level) {
+    const t = pick(textures), n = 512 * Math.min(t.left, [1, 2, 4][level]), a = R + t.k;
+    const old = bytes(s, a, n), v = old.slice(), effect = rnd(4);
+    if (effect === 0) { // manchas blancas (ojos en blanco): las zonas oscuras pasan a blanco
+      for (let i = 0; i < n; i += 2) if ((old[i+1] >> 3) < [8, 12, 18][level]) v[i] = v[i+1] = 255;
+      if (v.every((b, i) => b === old[i])) v.fill(255, 0, n >> 2);
+    } else if (effect === 1) { // colores invertidos
+      for (let i = 0; i < n; i += 2) { v[i] ^= 0xFE; v[i+1] ^= 0xFF; }
+    } else if (effect === 2) { // imagen corrida
+      const move = 8 * (1 + rnd(15));
+      for (let i = 0; i < n; i++) v[i] = old[(i + move) % n];
+    } else { // franjas repetidas
+      const stripe = pick([16, 32, 64]);
+      for (let i = 0; i < n; i++) v[i] = old[i % stripe];
+    }
+    return [gfxUnit(a, v, o)];
+  }
+  function rescale(s, R, scales, o, level) {
+    const t = pick(scales), axis = rnd(3), both = Math.random() < 0.25, out = [];
+    const grow = between(...[[1.3, 1.8], [1.8, 3], [3, 6]][level]), factor = Math.random() < 0.65 ? grow : 1 / grow;
+    for (const j of both ? [axis, (axis + 1) % 3] : [axis]) {
+      const raw = new Uint8Array(4); new DataView(raw.buffer).setFloat32(0, t.value * factor, true);
+      out.push(gfxUnit(R + t.k + j * 4, Array.from(raw), o));
+    }
+    return out;
+  }
+  const GFX = {models: [findModels, stretch, "modelos"], textures: [findTextures, paint, "texturas"], scales: [findScales, rescale, "escalas"]};
+  function n64graphics(s, o) {
+    const map = memoryMap(s, "n64");
+    if (!map) throw new Error("La N64 Graphics Engine solo funciona con juegos de Nintendo 64");
+    const R = map[0].a, level = {soft: 0, medium: 1, wild: 2}[o.gfxStrength] ?? 1;
+    const kinds = (o.gfxMode === "mix" || !GFX[o.gfxMode] ? Object.keys(GFX) : [o.gfxMode])
+      .map(id => ({name: GFX[id][2], found: GFX[id][0](s, R), apply: GFX[id][1]})).filter(k => k.found.length);
+    if (!kinds.length) throw new Error("No encontré datos de ese tipo en la memoria. Entra a un nivel o carrera, o prueba otro modo");
+    const layer = [];
+    for (let i = Math.min(o.intensity, 200); i > 0; i--) { const k = pick(kinds); layer.push(...k.apply(s, R, k.found, o, level)); }
+    return layer;
+  }
+
   // Blast Radius
   function generate(s, o) {
+    if (o.engine === "n64gfx") return n64graphics(s, o);
     const ds = domains(s, o.ranges);
     if (!ds.length) throw new Error("Selecciona al menos un dominio de memoria suficientemente grande");
     const intensity = PERSISTENT(o) ? Math.min(o.intensity, o.maxInfinite) : o.intensity;
@@ -252,6 +375,6 @@ const RTC = (() => {
     return layer.map(u => u.source === "value" ? {...u, value: randomBytes(u.n)}
       : u.src !== u.a && ds.length ? {...u, src: target(ds, u.n, u.a % u.n)} : {...u});
   }
-  return {domain, domains, memoryMap, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
+  return {domain, domains, memoryMap, findModels, findTextures, findScales, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
 })();
 if (typeof module !== "undefined") module.exports = RTC;
