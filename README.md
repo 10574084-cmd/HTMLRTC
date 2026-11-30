@@ -21,12 +21,20 @@ Las áreas se localizan dentro del savestate de cada núcleo y se pueden corromp
 
 El botón **System Bus (solo RAM)** marca la RAM que ve la CPU. No incluye la ROM, porque el savestate no la guarda.
 
-## N64 Graphics Engine
+## N64 Engine
 
 Engine propia (no es de RTCV), solo para Nintendo 64. Busca en la RDRAM datos con forma de gráficos:
 
 - **Modelos:** grupos de vértices. Mueve solo una parte, para estirar puntas como orejas o manos.
 - **Texturas:** bloques de imagen RGBA de 16 bits. Pinta de blanco las zonas oscuras, invierte colores, corre la imagen o repite franjas.
 - **Escalas:** tres números iguales seguidos. Cambia uno o dos para estirar o aplastar.
+
+- **Instrumentos, timbre:** deforma los coeficientes de las muestras de audio ADPCM.
+- **Instrumentos, tono:** cambia la afinación para que suene más agudo o grave.
+- **Instrumentos intercambiados:** un instrumento suena con la muestra de otro.
+- **Instrumento por separado:** con Buscar instrumentos se elige uno de la lista. Van numerados, sin nombres.
+- **Corromper TODO:** aplica de una vez cada tipo que encuentre, gráficos y audio.
+
+El tono y el intercambio buscan el formato de audio que usan juegos como Super Mario 64; no sirven para todos. El audio se ha probado solo con datos simulados, y puede sonar muy fuerte.
 
 La detección es por aproximación: no sabe qué objeto es cada dato. Probada con datos simulados dentro del emulador, no con un juego comercial.

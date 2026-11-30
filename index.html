@@ -101,10 +101,14 @@ input[type=range]{width:100%;padding:0;background:transparent}
     <label>Engine Precision: <select id="precision"><option value="1">8-bit</option><option value="2">16-bit</option><option value="4">32-bit</option><option value="8">64-bit</option></select></label>
     <label>Alignment: <input type="number" id="alignment" min="0" max="7" value="0"></label>
     <div data-e="nightmare"><p>Replaces or edits values</p><label>Blast type: <select id="algo"><option>RANDOM</option><option>RANDOMTILT</option><option>TILT</option></select></label></div>
-    <div data-e="n64gfx"><p>Deforma partes de modelos, glitchea texturas y estira escalas. Usa Intensity de 3 a 10 y espera a estar dentro de un nivel o carrera. Busca en toda la RDRAM: no usa los Memory Domains.</p>
-      <label>Qué corromper <select id="gfxMode"><option value="mix">Mezcla</option><option value="models">Modelos (estirar partes)</option><option value="textures">Texturas (manchas blancas y glitches)</option><option value="scales">Escalas (cosas estiradas)</option></select></label>
+    <div data-e="n64gfx"><p>Corrompe gráficos y audio. Usa Intensity de 3 a 10 y espera a estar dentro de un nivel o carrera. Busca en toda la RDRAM: no usa los Memory Domains.</p>
+      <label>Qué corromper <select id="gfxMode"><option value="mix">Gráficos (mezcla)</option><option value="models">Modelos (estirar partes)</option><option value="textures">Texturas (manchas blancas y glitches)</option><option value="scales">Escalas (cosas estiradas)</option><option value="audio">Audio (mezcla)</option><option value="timbre">Instrumentos: timbre</option><option value="pitch">Instrumentos: tono (agudo o grave)</option><option value="swap">Instrumentos: intercambiados</option><option value="all">TODO (gráficos y audio)</option></select></label>
+      <label>Instrumento (solo audio) <select id="gfxInstrument"><option value="">Todos (al azar)</option></select></label>
+      <div class="row"><button id="gfxFind">🔎 Buscar instrumentos</button></div>
       <label>Fuerza <select id="gfxStrength"><option value="soft">Suave</option><option value="medium" selected>Media</option><option value="wild">Caótica</option></select></label>
-      <label><span>Mantener los cambios (puede dar tirones)</span><input type="checkbox" id="gfxHold"></label></div>
+      <label><span>Mantener los cambios (puede dar tirones)</span><input type="checkbox" id="gfxHold"></label>
+      <p>⚠ El audio corrupto puede sonar muy fuerte: baja el volumen antes de probar.</p>
+      <div class="row"><button id="gfxAll">💥 CORROMPER TODO</button></div></div>
     <div data-e="hellgenie"><p>Edits values and makes them keep their value</p></div>
     <div data-e="nightmare hellgenie custom"><label>Minimum Value <input id="min" value="0"></label><label>Maximum Value <input id="max" value="255"></label></div>
     <div data-e="distortion"><p>Backups values and restores them later</p><label>Distortion delay: <input type="number" id="distortionDelay" min="1" max="65535" value="50"></label><button id="resync">Resync Distortion Engine</button></div>
@@ -207,7 +211,7 @@ const SYS = [
  ["MAME","mame",".zip","Usa romsets compatibles con MAME 2003-Plus y no cambies el nombre del .zip. No todos los juegos funcionan."],
  ["Neo Geo","arcade",".zip","Usa romsets compatibles con FinalBurn Neo sin renombrarlos. Normalmente necesitas neogeo.zip como BIOS.","BIOS: neogeo.zip"]
 ];
-const NAMES = {nightmare:"Nightmare Engine",hellgenie:"Hellgenie Engine",distortion:"Distortion Engine",freeze:"Freeze Engine",pipe:"Pipe Engine",vector:"Vector Engine",cluster:"Cluster Engine",custom:"Custom Engine",n64gfx:"N64 Graphics Engine (solo N64)"};
+const NAMES = {nightmare:"Nightmare Engine",hellgenie:"Hellgenie Engine",distortion:"Distortion Engine",freeze:"Freeze Engine",pipe:"Pipe Engine",vector:"Vector Engine",cluster:"Cluster Engine",custom:"Custom Engine",n64gfx:"N64 Engine (solo N64)"};
 const $ = id => document.getElementById(id);
 // Intro
 function endIntro() { $("intro").classList.add("out"); $("core").classList.remove("waiting"); setTimeout(() => $("intro").hidden = true, 900); }
@@ -362,6 +366,8 @@ function opts() {
     const ids = memMap ? memIds().filter(id => memMap.some(d => d.id === id)) : [];
     o.ranges = ids.length ? {core: sys[1], ids} : BLOCKS.filter((_, i) => o["dom" + i]);
   }
+  // el instrumento elegido es propio de cada juego, no va en los presets
+  o.gfxInstrument = $("gfxInstrument").value;
   return o;
 }
 
@@ -507,9 +513,9 @@ function applyLayer(s, layer, o) {
   refresh(); return before;
 }
 function makeLayer(s, o) { return RTC.generate(s, o); }
-function blast(quiet) {
+function blast(quiet, extra) {
   return guard(() => {
-    const o = opts(), s = gm().getState(), layer = makeLayer(s, o);
+    const o = {...opts(), ...extra}, s = gm().getState(), layer = makeLayer(s, o);
     if (!clean) { clean = s.slice(); remember(); }
     if (!layer.length) { if (!quiet) status("No se generaron unidades: prueba más Intensity, otra lista u otro dominio."); return; }
     history.push(applyLayer(s, layer, o)); while (history.length > limit(2, 5)) history.shift();
@@ -531,6 +537,15 @@ setInterval(() => {
 }, 16);
 function stopAuto() { stopChaos(); autoOn = false; $("auto").textContent = "▶ Start Auto-Corrupt"; }
 $("blast").onclick = $("blast2").onclick = () => blast();
+// TODO siempre usa todos los instrumentos
+$("gfxAll").onclick = () => blast(false, {engine: "n64gfx", gfxMode: "all", gfxInstrument: ""});
+$("gfxFind").onclick = () => guard(() => {
+  const found = RTC.instruments(gm().getState(), sys[1]), list = $("gfxInstrument"), chosen = list.value;
+  list.length = 1;
+  found.forEach((b, i) => list.add(new Option("Instrumento " + (i + 1), String(b.k))));
+  list.value = found.some(b => String(b.k) === chosen) ? chosen : "";
+  status(sys[1] !== "n64" ? "Los instrumentos solo se buscan en Nintendo 64." : found.length ? "Encontré " + found.length + " instrumentos. Elige uno y corrompe en un modo de instrumentos." : "No encontré instrumentos. Entra a un nivel con música y vuelve a buscar; algunos juegos usan otro formato.");
+});
 $("auto").onclick = () => {
   if (autoOn) return stopAuto();
   if (!ready) return status("Primero inicia el juego.");
@@ -835,7 +850,7 @@ $("fStart").onclick = () => {
 $("fResume").onclick = () => { const d = savedZones(); if (d) beginFinder(d.items, d.index); };
 function testZone() {
   if (!finder) return status("Primero inicia una búsqueda.");
-  if ($("engine").value === "n64gfx") return status("El buscador de zonas no sirve con la N64 Graphics Engine. Elige otro engine.");
+  if ($("engine").value === "n64gfx") return status("El buscador de zonas no sirve con la N64 Engine. Elige otro engine.");
   guard(() => {
     stopAuto(); clearUnits();
     const z = finder.items[finder.index], o = {...opts(), ranges: [[z.from, z.to]]};

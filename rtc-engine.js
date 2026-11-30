@@ -195,7 +195,7 @@ const RTC = (() => {
   }
   const PERSISTENT = o => ["hellgenie", "freeze", "pipe"].includes(o.engine) || (o.engine === "custom" && o.lifetime === 0);
 
-  // N64 Graphics Engine (propia, no es de RTCV). Busca en la RDRAM datos con forma de gráficos y cambia solo esos.
+  // N64 Engine (propia, no es de RTCV). Busca en la RDRAM datos con forma de gráficos y cambia solo esos.
   // La RDRAM está guardada en palabras de 32 bits invertidas: un valor de 16 bits en la dirección c de la consola está en c ^ 2.
   const RDRAM = 0x800000;
   const s16 = (s, R, c) => { const p = R + (c ^ 2); return (s[p] | s[p+1] << 8) << 16 >> 16; };
@@ -304,16 +304,99 @@ const RTC = (() => {
     }
     return out;
   }
+  // Audio. Los instrumentos usan muestras ADPCM; cada una apunta a un "libro" de coeficientes con forma reconocible:
+  // orden = 2, número de predictores = 1..8 y 16 valores de 16 bits por predictor. Solo cuenta si algo apunta a él.
+  function findAudio(s, R) {
+    const view = new DataView(s.buffer, s.byteOffset + R, RDRAM), word = k => view.getUint32(k, true);
+    const isPointer = v => v >= 0x80000400 && v < 0x80800000;
+    const candidates = new Map();
+    for (let k = 0x400; k + 8 + 256 <= RDRAM; k += 4) {
+      if (word(k) !== 2) continue;
+      const predictors = word(k + 4);
+      if (predictors < 1 || predictors > 8) continue;
+      const coefs = Array.from({length: predictors * 16}, (_, i) => s16(s, R, k + 8 + i * 2));
+      if (coefs.every(v => Math.abs(v) <= 16000) && new Set(coefs).size >= 4) candidates.set(k, {k, predictors, coefs, refs: []});
+    }
+    for (let k = 0x400; k < RDRAM; k += 4) {
+      const v = word(k);
+      if (isPointer(v)) candidates.get(v - 0x80000000)?.refs.push(k);
+    }
+    const books = [...candidates.values()].filter(b => b.refs.length);
+    // Muestra al estilo de Super Mario 64, Mario Kart 64 y Zelda: [datos][bucle][libro]
+    const samples = [], starts = new Map();
+    for (const book of books) for (const p of book.refs) {
+      const data = word(p - 8);
+      if (p < 0x40C || !isPointer(word(p - 4)) || data === 0 || data === 0x10000) continue;
+      samples.push({p, book: book.k});
+      starts.set(0x80000000 + p - 12, book.k);
+    }
+    // Tono: [puntero a la muestra][afinación en float]
+    const tunings = [];
+    for (let k = 0x400; k + 8 <= RDRAM; k += 4) {
+      const book = starts.get(word(k));
+      if (book === undefined) continue;
+      const value = view.getFloat32(k + 4, true);
+      if (value >= 0.03 && value <= 32) tunings.push({k: k + 4, value, book});
+    }
+    return {books, samples, tunings};
+  }
+  // Deforma el libro: cambia cómo suena esa muestra
+  function timbre(s, R, books, o, level) {
+    const b = pick(books), rows = Array.from({length: b.predictors * 2}, (_, i) => b.coefs.slice(i * 8, i * 8 + 8));
+    let effect = rnd(level === 0 ? 1 : 4);
+    // si ya está casi en silencio, se le mete ruido en vez de bajarlo más (así se sigue reconociendo)
+    if (b.coefs.every(x => Math.abs(x) < 600)) effect = 3;
+    let v;
+    if (effect === 0) { const f = between(...[[0.75, 0.95], [0.35, 0.8], [0.1, 1.15]][level]); v = rows.flat().map(x => x * f); }
+    else if (effect === 1) v = rows.map((_, i) => rows[i ^ 1]).flat();
+    else if (effect === 2) v = rows.map((r, i) => i % 2 ? r.slice().reverse() : r).flat();
+    else { const noise = [150, 400, 900][level]; v = rows.flat().map(x => x + between(-noise, noise)); }
+    v = v.map(x => Math.max(-8192, Math.min(8192, Math.round(x))));
+    return v.map((x, i) => gfxUnit(R + ((b.k + 8 + i * 2) ^ 2), [x & 255, (x >> 8) & 255], o));
+  }
+  function retune(s, R, tunings, o, level) {
+    const t = pick(tunings), up = between(...[[1.06, 1.2], [1.2, 1.7], [1.5, 3]][level]);
+    const raw = new Uint8Array(4); new DataView(raw.buffer).setFloat32(0, t.value * (Math.random() < 0.5 ? up : 1 / up), true);
+    return [gfxUnit(R + t.k, Array.from(raw), o)];
+  }
+  // Intercambia dos muestras: un instrumento suena con el sonido de otro
+  function swapSamples(s, R, chosen, o, level, all) {
+    // cada muestra se mueve una sola vez por golpe; si no, dos intercambios se pisan y se pierde un sonido
+    const free = x => !x.used, first = chosen.filter(free);
+    if (!first.length) return [];
+    const a = pick(first), others = all.filter(x => free(x) && x.book !== a.book);
+    if (!others.length) return [];
+    const b = pick(others), at = x => R + x.p - 8;
+    a.used = b.used = true;
+    return [gfxUnit(at(a), bytes(s, at(b), 12), o), gfxUnit(at(b), bytes(s, at(a), 12), o)];
+  }
+
   const GFX = {models: [findModels, stretch, "modelos"], textures: [findTextures, paint, "texturas"], scales: [findScales, rescale, "escalas"]};
+  const SOUND = {timbre: ["books", timbre], pitch: ["tunings", retune], swap: ["samples", swapSamples]};
+  const GROUPS = {mix: Object.keys(GFX), audio: Object.keys(SOUND), all: [...Object.keys(GFX), ...Object.keys(SOUND)]};
+  const instruments = (s, core = "n64") => { const map = memoryMap(s, core); return map ? findAudio(s, map[0].a).books : []; };
   function n64graphics(s, o) {
     const map = memoryMap(s, "n64");
-    if (!map) throw new Error("La N64 Graphics Engine solo funciona con juegos de Nintendo 64");
+    if (!map) throw new Error("La N64 Engine solo funciona con juegos de Nintendo 64");
     const R = map[0].a, level = {soft: 0, medium: 1, wild: 2}[o.gfxStrength] ?? 1;
-    const kinds = (o.gfxMode === "mix" || !GFX[o.gfxMode] ? Object.keys(GFX) : [o.gfxMode])
-      .map(id => ({name: GFX[id][2], found: GFX[id][0](s, R), apply: GFX[id][1]})).filter(k => k.found.length);
-    if (!kinds.length) throw new Error("No encontré datos de ese tipo en la memoria. Entra a un nivel o carrera, o prueba otro modo");
-    const layer = [];
-    for (let i = Math.min(o.intensity, 200); i > 0; i--) { const k = pick(kinds); layer.push(...k.apply(s, R, k.found, o, level)); }
+    const ids = GROUPS[o.gfxMode] || (GFX[o.gfxMode] || SOUND[o.gfxMode] ? [o.gfxMode] : GROUPS.mix);
+    // se puede elegir un solo instrumento (la dirección de su libro)
+    const only = o.gfxInstrument ? Number(o.gfxInstrument) : null;
+    let audio = null;
+    const kinds = ids.map(id => {
+      if (GFX[id]) return {found: GFX[id][0](s, R), apply: GFX[id][1]};
+      audio ||= findAudio(s, R);
+      const [key, apply] = SOUND[id], all = audio[key];
+      return {found: only === null ? all : all.filter(x => (x.book ?? x.k) === only), apply, all};
+    }).filter(k => k.found.length);
+    const count = Math.min(o.intensity, 200), layer = [], run = k => layer.push(...k.apply(s, R, k.found, o, level, k.all));
+    // "todo" aplica la intensidad a cada tipo; los demás la reparten
+    if (o.gfxMode === "all") kinds.forEach(k => { for (let i = 0; i < count; i++) run(k); });
+    else if (kinds.length) for (let i = 0; i < count; i++) run(pick(kinds));
+    if (!layer.length) {
+      if (only !== null) throw new Error("Ese instrumento no tiene datos para este modo. Vuelve a buscar instrumentos o prueba el modo Instrumentos: timbre");
+      throw new Error("No encontré datos de ese tipo en la memoria. Entra a un nivel o carrera, o prueba otro modo");
+    }
     return layer;
   }
 
@@ -375,6 +458,6 @@ const RTC = (() => {
     return layer.map(u => u.source === "value" ? {...u, value: randomBytes(u.n)}
       : u.src !== u.a && ds.length ? {...u, src: target(ds, u.n, u.a % u.n)} : {...u});
   }
-  return {domain, domains, memoryMap, findModels, findTextures, findScales, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
+  return {domain, domains, memoryMap, findModels, findTextures, findScales, findAudio, instruments, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
 })();
 if (typeof module !== "undefined") module.exports = RTC;
