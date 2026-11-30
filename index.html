@@ -85,6 +85,7 @@ input[type=range]{width:100%;padding:0;background:transparent}
   <div id="drop"><p>Arrastra tu juego aquí o selecciónalo</p><input type="file" id="rom"></div>
   <p>Formatos: <b id="formats"></b></p><p class="dim" id="note"></p>
   <div id="biosBox"><p id="biosLabel"></p><input type="file" id="bios"></div>
+  <div id="chdBox" hidden><p>CHD (solo si tu juego lo necesita): elige primero el .zip del juego en la casilla de arriba y aquí su .chd. No cambies los nombres. Muchos juegos con CHD no funcionan en este núcleo.</p><input type="file" id="chdFile" accept=".chd"></div>
   <p id="romMsg" role="alert"></p>
   <div class="row"><button id="back">← Cambiar emulador</button><button id="start" disabled>Iniciar juego</button></div>
 </section>
@@ -224,7 +225,7 @@ function endIntro() { $("intro").classList.add("out"); $("core").classList.remov
 $("intro").onclick = endIntro;
 const introTimer = setTimeout(endIntro, 3000);
 
-let sys, picked = null, bios = null, ready = false;
+let sys, picked = null, bios = null, chd = null, ready = false;
 let units = [], history = [], safe = null, clean = null, restore = null, autoOn = false, lastAuto = 0;
 const show = id => ["s-home","s-emu","s-rom","s-play"].forEach(s => $(s).hidden = s !== id);
 const status = t => $("status").textContent = t;
@@ -249,6 +250,7 @@ SYS.forEach(s => {
   b.onclick = () => {
     sys = s; $("romTitle").textContent = "Pon un juego de " + s[0];
     $("formats").textContent = s[2]; $("note").textContent = s[3] || "";
+    $("chdBox").hidden = s[1] !== "mame"; $("chdFile").value = "";
     $("rom").value = $("bios").value = ""; $("rom").accept = s[2].split(" ").join(",");
     $("biosBox").hidden = !s[4]; $("biosLabel").textContent = s[4] || "";
     $("start").disabled = true; $("romMsg").textContent = ""; picked = null; show("s-rom");
@@ -256,6 +258,9 @@ SYS.forEach(s => {
   $("emus").append(b);
 });
 function pick(f) {
+  if (f && sys[1] === "mame" && f.name.toLowerCase().endsWith(".chd")) {
+    $("romMsg").textContent = "Ese es el CHD: ponlo en la casilla CHD. Aquí va el .zip del juego."; return;
+  }
   const ok = f && sys[2].split(" ").some(x => f.name.toLowerCase().endsWith(x));
   picked = ok ? f : null; $("start").disabled = !ok;
   $("romMsg").textContent = ok ? "✔ " + f.name : f ? "Ese formato no es válido para " + sys[0] : "";
@@ -361,10 +366,11 @@ function findDomains(recovering) {
   clearTimeout(memSearch);
   let tries = 0;
   const attempt = () => {
-    let map = null;
-    try { map = RTC.memoryMap(gm().getState(), sys[1]); } catch (e) { console.warn(e); }
-    if (!map && ++tries < 5 && !["mame", "arcade"].includes(sys[1])) return memSearch = setTimeout(attempt, 1500);
+    let map = null, failed = null;
+    try { map = RTC.memoryMap(gm().getState(), sys[1]); } catch (e) { console.warn(e); failed = e; }
+    if (!map && ++tries < 5 && (failed || !["mame", "arcade"].includes(sys[1]))) return memSearch = setTimeout(attempt, 1500);
     showDomains(map, recovering);
+    if (failed) status(explain(failed));
   };
   attempt();
 }
@@ -414,7 +420,7 @@ function store(mode, fn) {
 }
 let saved = Promise.resolve();
 function remember() {
-  const data = {sys: SYS.indexOf(sys), rom: picked, bios, state: finder?.base || safe || restore || clean, finder, clipOn: $("clipOn").checked, settings: chaosSaved || getSettings(), slots, stock, lists: RTC.LISTS};
+  const data = {sys: SYS.indexOf(sys), rom: picked, bios, chd, state: finder?.base || safe || restore || clean, finder, clipOn: $("clipOn").checked, settings: chaosSaved || getSettings(), slots, stock, lists: RTC.LISTS};
   saved = saved.then(() => store("readwrite", s => s.put(data, "last"))).then(() => true, e => { console.warn(e); return false; });
   return saved;
 }
@@ -422,7 +428,7 @@ async function recover() {
   let d;
   try { d = await store("readonly", s => s.get("last")); } catch (e) { console.warn(e); }
   if (!d) return show("s-emu");
-  sys = SYS[d.sys]; picked = d.rom; bios = d.bios; restore = d.state;
+  sys = SYS[d.sys]; picked = d.rom; bios = d.bios; chd = d.chd || null; restore = d.state;
   Object.assign(RTC.LISTS, d.lists || {}); fillLists(); setSettings(d.settings);
   finder = d.finder || null; $("clipOn").checked = !!d.clipOn;
   (d.slots || []).forEach((v, i) => slots[i] = v); stock = d.stock || []; renderGH();
@@ -431,6 +437,7 @@ async function recover() {
 }
 $("start").onclick = () => {
   bios = (sys[4] && $("bios").files[0]) || null;
+  chd = (sys[1] === "mame" && $("chdFile").files[0]) || null;
   finder = null; store("readwrite", s => s.delete("clip")).catch(() => {});
   startGame(false); remember();
 };
@@ -475,6 +482,8 @@ function startGame(recovering) {
   Object.assign(window, {EJS_player:"#game", EJS_core:sys[1], EJS_gameUrl:picked, EJS_startOnLoaded: recovering,
     EJS_gameName:picked.name.replace(/\.[^.]+$/, ""), EJS_language:"es-ES", EJS_disableAutoLang:false,
     EJS_biosUrl: bios || "",
+    // MAME busca el CHD en una carpeta con el mismo nombre que el .zip del juego
+    EJS_externalFiles: chd ? {["/" + picked.name.replace(/\.zip$/i, "") + "/" + chd.name]: chd} : {},
     EJS_onGameStart: () => {
       const running = () => status("Juego en marcha." + (keyText("blast") ? " Manual Blast: " + keyText("blast") + " o el botón." : ""));
       if (!restore) { ready = true; findDomains(false); syncClip(); return running(); }
@@ -519,9 +528,16 @@ $("exit").onclick = async () => { if (recorder) { await stopRecording(); await n
 // Ejecución
 const gm = () => window.EJS_emulator.gameManager;
 const frameNow = () => gm().getFrameNum();
+// "Size is zero": el núcleo no entrega savestate, casi siempre porque el juego no llegó a cargar
+function explain(e) {
+  if ((e.message || e) !== "Size is zero") return "Error: " + (e.message || e);
+  const arcade = ["mame", "arcade"].includes(sys[1]);
+  return "⚠ No se puede corromper: el emulador no entrega un savestate. Si ves el menú de RetroArch, el juego no cargó" +
+    (arcade ? " (revisa que el romset sea el de este núcleo, sin renombrar, y que no falten archivos" + (sys[1] === "mame" ? " como el CHD o la BIOS" : " como la BIOS") + "). Si el juego sí se ve, no admite savestates en este núcleo." : ". Revisa el archivo del juego.");
+}
 function guard(fn) {
   if (!ready) { status("Primero inicia el juego."); return false; }
-  try { fn(); return true; } catch (e) { console.error(e); stopAuto(); status("Error: " + (e.message || e)); return false; }
+  try { fn(); return true; } catch (e) { console.error(e); stopAuto(); status(explain(e)); return false; }
 }
 const refresh = () => $("count").textContent = units.length;
 function clearUnits() { units = []; refresh(); }

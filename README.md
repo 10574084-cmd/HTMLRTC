@@ -61,3 +61,7 @@ Son propias (no son de RTCV). En el selector solo aparece la de la consola que e
 
 En NES, los cambios de CHR-ROM no se deshacen con Deshacer ni se guardan en el Glitch Harvester: se usa **Restaurar gráficos originales**.
 MAME y Neo Geo no tienen engine propia.
+
+## MAME con CHD
+
+Algunos juegos necesitan el romset `.zip` y además un `.chd`. El `.zip` va en la casilla del juego y el `.chd` en la casilla CHD, sin cambiar los nombres. El launcher lo coloca en una carpeta con el nombre del `.zip`, como pide MAME 2003-Plus. No todos los juegos con CHD funcionan.
