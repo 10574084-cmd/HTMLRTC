@@ -58,6 +58,7 @@ Son propias (no son de RTCV). En el selector solo aparece la de la consola que e
 | GBA | Gráficos y fondos, colores, sprites, números |
 | Genesis | Gráficos y fondos, colores, sprites, scroll, números |
 | PS1 | Texturas e imágenes, números, audio |
+| Nintendo DS | Gráficos y texturas, colores, sprites, números |
 
 En NES, los cambios de CHR-ROM no se deshacen con Deshacer ni se guardan en el Glitch Harvester: se usa **Restaurar gráficos originales**.
 MAME y Neo Geo no tienen engine propia.
@@ -65,3 +66,9 @@ MAME y Neo Geo no tienen engine propia.
 ## MAME con CHD
 
 Algunos juegos necesitan el romset `.zip` y además un `.chd`. El `.zip` va en la casilla del juego y el `.chd` en la casilla CHD, sin cambiar los nombres. El launcher lo coloca en una carpeta con el nombre del `.zip`, como pide MAME 2003-Plus. No todos los juegos con CHD funcionan.
+
+El núcleo MAME 2003-Plus incluido (EmulatorJS 4.2.3, julio de 2025) lee CHD hasta la versión 3. Para Killer Instinct espera el romset antiguo (con `u98-l14`) y `kinst.chd`; el soporte nuevo del proyecto original es posterior y no está incluido.
+
+## Nintendo DS
+
+Usa el núcleo DeSmuME 2015, que no pide BIOS. Memory Domains: VRAM, PALRAM, OAM, MAINRAM, DTCM, ITCM, WRAM compartida y RAM del ARM7. La VRAM y la MAINRAM se comprobaron con una ROM de prueba propia; no se ha probado con juegos comerciales.

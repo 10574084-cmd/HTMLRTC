@@ -86,6 +86,26 @@ const RTC = (() => {
       return [D("MAINRAM", "MainRAM · RAM principal", ram, 0x200000, "main"), D("SCRATCH", "Scratchpad · RAM rápida", hw, 0x400, "bus"),
         D("VRAM", "GPU RAM (VRAM) · imagen y texturas", vram, 0x100000), D("SPURAM", "SPU RAM · audio", spu + 528, 0x80000)];
     },
+    desmume2015(s, m, len) { // DeSmuME: bloques [número][tamaño] con entradas [nombre][tamaño][cantidad][datos]
+      if (text(s, m, 14) !== "DeSmuME SState") return null;
+      const found = {};
+      for (let p = m + 32; p + 8 <= m + len;) {
+        const tag = le32(s, p), end = p + 8 + le32(s, p + 4);
+        if (tag === 0xFFFFFFFF || end > m + len) break;
+        if (tag === 4 || tag === 60) for (let q = p + 8; q + 12 <= end;) {
+          const n = le32(s, q + 4) * le32(s, q + 8);
+          if (q + 12 + n > end) break;
+          found[text(s, q, 4)] = [q + 12, n]; q += 12 + n;
+        }
+        p = end;
+      }
+      if (!found.WRAM || !found.LCDM) return null;
+      // Por defecto la VRAM: en la DS el código del juego vive en la RAM principal y corromperla entera lo cuelga enseguida
+      return [["LCDM", "VRAM", "gráficos y texturas", "main"], ["VMEM", "PALRAM", "paletas", "bus"], ["OAMS", "OAM", "sprites", "bus"],
+        ["WRAM", "MAINRAM", "RAM principal (incluye el código)", "bus"], ["DTCM", "DTCM", "RAM rápida de datos", "bus"],
+        ["ITCM", "ITCM", "código rápido", "bus"], ["MSWI", "WRAM", "RAM compartida", "bus"], ["M7ER", "ARM7RAM", "RAM del procesador secundario", "bus"]]
+        .filter(([k]) => found[k]).map(([k, id, desc, kind]) => D(id, id + " · " + desc, ...found[k], kind));
+    },
     n64(s, m, len) { // Mupen64Plus-Next: formato M64+SAVE
       const ram = m + 444, sp = ram + 0x800000;
       if (text(s, m, 8) !== "M64+SAVE" || len < 444 + 0x800000 + 0x2000) return null;
@@ -637,6 +657,9 @@ const RTC = (() => {
   const mode = (label, apply) => ({label, apply});
   // chrLive: la NES guarda los gráficos de muchos juegos en el cartucho, fuera del savestate; el launcher los cambia en la memoria del emulador
   const CONSOLES = {
+    dsfx: {core: "desmume2015", name: "DS Engine", info: "Estilo DS: gráficos y texturas, colores, sprites y números de las dos pantallas.", modes: {
+      tiles: mode("Gráficos y texturas", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["PALRAM"], "le", 0x7FFF)),
+      sprites: mode("Sprites", spritesIn("OAM", 8, [1, 3, 4, 5], [0, 2])), numbers: mode("Números y valores", numbers([["MAINRAM", 0, 0], ["DTCM", 0, 0x1000]], 4))}},
     nesfx: {core: "nes", name: "NES Engine", info: "Corrompe casi todo: gráficos, colores, fondos y textos, sprites y números.", modes: {
       tiles: mode("Gráficos (tiles)", stateTiles("CHR-RAM", "nes")), palettes: mode("Colores", palettes(["PALRAM"], "nes", 63)),
       maps: mode("Fondos y textos", tilemap("VRAM", 0)), sprites: mode("Sprites", nesSprites),

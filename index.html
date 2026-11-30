@@ -85,7 +85,7 @@ input[type=range]{width:100%;padding:0;background:transparent}
   <div id="drop"><p>Arrastra tu juego aquí o selecciónalo</p><input type="file" id="rom"></div>
   <p>Formatos: <b id="formats"></b></p><p class="dim" id="note"></p>
   <div id="biosBox"><p id="biosLabel"></p><input type="file" id="bios"></div>
-  <div id="chdBox" hidden><p>CHD (solo si tu juego lo necesita): elige primero el .zip del juego en la casilla de arriba y aquí su .chd. No cambies los nombres. Muchos juegos con CHD no funcionan en este núcleo.</p><input type="file" id="chdFile" accept=".chd"></div>
+  <div id="chdBox" hidden><p>CHD (solo si tu juego lo necesita): elige primero el .zip del juego en la casilla de arriba y aquí su .chd. No cambies los nombres. Muchos juegos con CHD no funcionan en este núcleo.</p><input type="file" id="chdFile" accept=".chd"><p id="chdMsg"></p></div>
   <p id="romMsg" role="alert"></p>
   <div class="row"><button id="back">← Cambiar emulador</button><button id="start" disabled>Iniciar juego</button></div>
 </section>
@@ -215,7 +215,8 @@ const SYS = [
  ["Nintendo 64","n64",".z64 .n64 .v64 .zip","Es pesado: los engines continuos pueden dar tirones."],
  ["PlayStation 1","psx",".chd .pbp .bin .iso .zip","Conviene usar .chd o .pbp (un solo archivo). La BIOS es opcional, pero algunos juegos la necesitan.","BIOS de PS1 (opcional)"],
  ["MAME","mame",".zip","Usa romsets compatibles con MAME 2003-Plus y no cambies el nombre del .zip. No todos los juegos funcionan."],
- ["Neo Geo","arcade",".zip","Usa romsets compatibles con FinalBurn Neo sin renombrarlos. Normalmente necesitas neogeo.zip como BIOS.","BIOS: neogeo.zip"]
+ ["Neo Geo","arcade",".zip","Usa romsets compatibles con FinalBurn Neo sin renombrarlos. Normalmente necesitas neogeo.zip como BIOS.","BIOS: neogeo.zip"],
+ ["Nintendo DS","desmume2015",".nds .zip","Es pesado, sobre todo en celulares. Toca o haz clic en la pantalla de abajo para usar la pantalla táctil."]
 ];
 const NAMES = {nightmare:"Nightmare Engine",hellgenie:"Hellgenie Engine",distortion:"Distortion Engine",freeze:"Freeze Engine",pipe:"Pipe Engine",vector:"Vector Engine",cluster:"Cluster Engine",custom:"Custom Engine",n64gfx:"N64 Engine"};
 Object.entries(RTC.CONSOLES).forEach(([id, e]) => NAMES[id] = e.name);
@@ -264,8 +265,29 @@ function pick(f) {
   const ok = f && sys[2].split(" ").some(x => f.name.toLowerCase().endsWith(x));
   picked = ok ? f : null; $("start").disabled = !ok;
   $("romMsg").textContent = ok ? "✔ " + f.name : f ? "Ese formato no es válido para " + sys[0] : "";
+  $("chdMsg").textContent = ""; checkMame();
 }
 $("rom").onchange = e => pick(e.target.files[0]);
+// Avisos para MAME antes de cargar: versión del CHD y, en Killer Instinct, el juego de archivos que espera este núcleo
+async function checkMame() {
+  const warnings = [], disk = $("chdFile").files[0], zip = picked;
+  if (sys[1] !== "mame") return;
+  if (disk) {
+    const head = new Uint8Array(await disk.slice(0, 16).arrayBuffer());
+    if (String.fromCharCode(...head.subarray(0, 8)) !== "MComprHD") warnings.push("El archivo CHD no parece un CHD válido.");
+    else if (head[15] > 3) warnings.push("Tu CHD es versión " + head[15] + " y este núcleo solo lee hasta la 3: no lo va a poder cargar.");
+  }
+  const game = zip?.name.toLowerCase();
+  if (game === "kinst.zip" || game === "kinst2.zip") {
+    // los nombres de los archivos van sin comprimir dentro del .zip
+    const list = new TextDecoder("latin1").decode(await zip.slice(Math.max(0, zip.size - 65536)).arrayBuffer()).toLowerCase();
+    if (game === "kinst.zip" && !list.includes("u98-l14")) warnings.push("A tu kinst.zip le falta u98-l14: parece un romset de otra versión de MAME.");
+    if (!disk) warnings.push("Killer Instinct también necesita su CHD (" + game.replace(".zip", ".chd") + ").");
+    warnings.push("En este núcleo antiguo, Killer Instinct puede ir muy lento o no admitir savestates.");
+  }
+  $("chdMsg").textContent = warnings.length ? "⚠ " + warnings.join(" ") : "";
+}
+$("chdFile").onchange = () => checkMame();
 const drop = $("drop");
 drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
 drop.ondragleave = () => drop.classList.remove("over");
@@ -446,7 +468,7 @@ const limit = (light, normal) => $("lite").checked ? light : normal;
 function setLite(force) {
   let choice = null;
   try { choice = localStorage.getItem("rtcLite"); } catch {}
-  $("lite").checked = force || (choice === null ? ["n64","psx"].includes(sys[1]) || matchMedia("(pointer: coarse)").matches : choice === "1");
+  $("lite").checked = force || (choice === null ? ["n64","psx","desmume2015"].includes(sys[1]) || matchMedia("(pointer: coarse)").matches : choice === "1");
 }
 $("lite").onchange = () => {
   try { localStorage.setItem("rtcLite", $("lite").checked ? "1" : "0"); } catch {}
