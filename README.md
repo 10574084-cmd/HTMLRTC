@@ -45,3 +45,19 @@ Las colisiones usan el formato de Super Mario 64 (comprobado en la descompilaci�
 Los modos de audio no cambian punteros ni longitudes, y el tono tiene un tope, para reducir los crasheos. El tono busca el formato de audio que usan juegos como Super Mario 64; no sirven para todos. El audio se ha probado solo con datos simulados, y puede sonar muy fuerte.
 
 La detección es por aproximación: no sabe qué objeto es cada dato. Probada con datos simulados dentro del emulador, no con un juego comercial.
+
+## Engines por consola
+
+Son propias (no son de RTCV). En el selector solo aparece la de la consola que estás emulando, junto con las engines generales.
+
+| Engine | Qué puede corromper |
+|---|---|
+| NES | Tiles (también CHR-ROM, editado en la memoria del emulador), colores, fondos y textos, sprites, números |
+| SNES | Gráficos y fondos, colores, sprites, números, audio (experimental) |
+| Game Boy | Tiles, fondos y textos, tonos y colores, sprites, números, onda de audio |
+| GBA | Gráficos y fondos, colores, sprites, números |
+| Genesis | Gráficos y fondos, colores, sprites, scroll, números |
+| PS1 | Texturas e imágenes, números, audio |
+
+En NES, los cambios de CHR-ROM no se deshacen con Deshacer ni se guardan en el Glitch Harvester: se usa **Restaurar gráficos originales**.
+MAME y Neo Geo no tienen engine propia.

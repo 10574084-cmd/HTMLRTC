@@ -101,6 +101,11 @@ input[type=range]{width:100%;padding:0;background:transparent}
     <label>Engine Precision: <select id="precision"><option value="1">8-bit</option><option value="2">16-bit</option><option value="4">32-bit</option><option value="8">64-bit</option></select></label>
     <label>Alignment: <input type="number" id="alignment" min="0" max="7" value="0"></label>
     <div data-e="nightmare"><p>Replaces or edits values</p><label>Blast type: <select id="algo"><option>RANDOM</option><option>RANDOMTILT</option><option>TILT</option></select></label></div>
+    <div id="fxPanel" hidden><p id="fxInfo"></p><label>Qué corromper <select id="fxMode"></select></label>
+      <label>Fuerza <select id="fxStrength"><option value="soft">Suave</option><option value="medium" selected>Media</option><option value="wild">Caótica</option></select></label>
+      <label><span>Mantener los cambios (puede dar tirones)</span><input type="checkbox" id="fxHold"></label>
+      <p id="fxNote">Usa Intensity de 3 a 10. Busca los datos por su cuenta: no usa los Memory Domains.</p>
+      <div class="row"><button id="fxAll">💥 CORROMPER TODO</button><button id="chrRestore" hidden>Restaurar gráficos originales</button></div></div>
     <div data-e="n64gfx"><p>Corrompe gráficos, audio y colisiones (las colisiones, en formato Super Mario 64). Usa Intensity de 3 a 10 y espera a estar dentro de un nivel o carrera. Busca en toda la RDRAM: no usa los Memory Domains.</p>
       <label>Qué corromper <select id="gfxMode"><option value="mix">Gráficos (mezcla)</option><option value="models">Modelos (estirar partes)</option><option value="textures">Texturas (manchas blancas y glitches)</option><option value="scales">Escalas (cosas estiradas)</option><option value="audio">Audio (mezcla)</option><option value="timbre">Instrumentos: timbre</option><option value="pitch">Instrumentos: tono (agudo o grave)</option><option value="swap">Instrumentos: cruzados</option><option value="collision">Colisiones (mezcla)</option><option value="colghost">Colisiones: atravesar</option><option value="colheight">Colisiones: suelos invisibles</option><option value="coltilt">Colisiones: pendientes torcidas</option><option value="coltype">Colisiones: tipo de suelo</option><option value="all">TODO (gráficos, audio y colisiones)</option><option value="nocol">TODO menos colisiones</option></select></label>
       <label>Instrumento (solo audio) <select id="gfxInstrument"><option value="">Todos (al azar)</option></select></label>
@@ -211,7 +216,8 @@ const SYS = [
  ["MAME","mame",".zip","Usa romsets compatibles con MAME 2003-Plus y no cambies el nombre del .zip. No todos los juegos funcionan."],
  ["Neo Geo","arcade",".zip","Usa romsets compatibles con FinalBurn Neo sin renombrarlos. Normalmente necesitas neogeo.zip como BIOS.","BIOS: neogeo.zip"]
 ];
-const NAMES = {nightmare:"Nightmare Engine",hellgenie:"Hellgenie Engine",distortion:"Distortion Engine",freeze:"Freeze Engine",pipe:"Pipe Engine",vector:"Vector Engine",cluster:"Cluster Engine",custom:"Custom Engine",n64gfx:"N64 Engine (solo N64)"};
+const NAMES = {nightmare:"Nightmare Engine",hellgenie:"Hellgenie Engine",distortion:"Distortion Engine",freeze:"Freeze Engine",pipe:"Pipe Engine",vector:"Vector Engine",cluster:"Cluster Engine",custom:"Custom Engine",n64gfx:"N64 Engine"};
+Object.entries(RTC.CONSOLES).forEach(([id, e]) => NAMES[id] = e.name);
 const $ = id => document.getElementById(id);
 // Intro
 function endIntro() { $("intro").classList.add("out"); $("core").classList.remove("waiting"); setTimeout(() => $("intro").hidden = true, 900); }
@@ -263,7 +269,6 @@ addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => e.preventDefault());
 
 // Controles de parámetros
-Object.entries(NAMES).forEach(([v, t]) => $("engine").add(new Option(t, v)));
 function fillLists() {
   document.querySelectorAll("select.lists").forEach(sel => {
     const old = sel.value; sel.length = 0;
@@ -279,14 +284,34 @@ $("listFile").onchange = async e => {
     catch (err) { status(f.name + ": " + err.message); }
   }
 };
+// Cada engine especial solo aparece con su consola
+const consoleEngine = e => e === "n64gfx" || !!RTC.CONSOLES[e];
+const engineFits = (e, core) => !consoleEngine(e) || (e === "n64gfx" ? core === "n64" : RTC.CONSOLES[e].core === core);
+function filterEngines() {
+  const list = $("engine"), chosen = list.value, core = sys?.[1];
+  list.length = 0;
+  Object.entries(NAMES).forEach(([id, name]) => { if (engineFits(id, core)) list.add(new Option(name, id)); });
+  list.value = engineFits(chosen, core) && chosen ? chosen : "nightmare";
+  // en el modo caos igual
+  $("cEngines")?.querySelectorAll("input").forEach(c => { c.parentElement.hidden = !engineFits(c.value, core); if (c.parentElement.hidden) c.checked = false; });
+}
+let fxShown = "";
 function engineChanged() {
-  const e = $("engine").value;
+  const e = $("engine").value, fx = RTC.CONSOLES[e];
+  $("fxPanel").hidden = !fx;
+  if (fx && fxShown !== e) {
+    fxShown = e; const list = $("fxMode"); list.length = 0;
+    list.add(new Option("TODO", "all"));
+    Object.entries(fx.modes).forEach(([id, m]) => list.add(new Option(m.label, id)));
+    $("fxInfo").textContent = fx.info;
+  }
   document.querySelectorAll("[data-e]").forEach(d => d.hidden = !d.dataset.e.split(" ").includes(e));
-  $("alignment").disabled = e === "n64gfx";
-  $("precision").disabled = e === "n64gfx" || e === "cluster" || (e === "vector" && !$("unlockPrecision").checked);
+  $("alignment").disabled = consoleEngine(e);
+  $("precision").disabled = consoleEngine(e) || e === "cluster" || (e === "vector" && !$("unlockPrecision").checked);
 }
 $("engine").onchange = $("unlockPrecision").onchange = engineChanged;
 $("precision").onchange = () => { $("max").value = ((1n << BigInt(8 * $("precision").value)) - 1n).toString(); $("min").value = "0"; };
+filterEngines();
 engineChanged();
 // Barras logarítmicas 1..65535
 [["intensity","intensityBar"],["errorDelay","errorBar"]].forEach(([n, bar]) => {
@@ -346,10 +371,11 @@ function findDomains(recovering) {
 
 const SETTINGS = ["engine","precision","alignment","intensity","errorDelay","radius","algo","min","max","distortionDelay","maxInfinite","lockUnits","clearOnRewind","limiterList","valueList","unlockPrecision",
   "clusterList","chunkSize","method","modifier","clusterDir","splitUnits","filterAll","unitSource","valueSource","customValueList","storeAddress","storeTime","storeType","delay","lifetime","loop","tilt","customLimiter","limiterTime","inverted",
-  "useCustom","from","to","mem","gfxMode","gfxStrength","gfxHold",...BLOCKS.map((_, i) => "dom" + i)];
+  "useCustom","from","to","mem","gfxMode","gfxStrength","gfxHold","fxMode","fxStrength","fxHold",...BLOCKS.map((_, i) => "dom" + i)];
 const getSettings = () => Object.fromEntries(SETTINGS.map(id => [id, $(id).type === "checkbox" ? $(id).checked : $(id).value]));
 function setSettings(o) {
-  SETTINGS.forEach(id => { if (o && id in o) { if ($(id).type === "checkbox") $(id).checked = o[id]; else $(id).value = o[id]; } });
+  filterEngines();
+  SETTINGS.forEach(id => { if (id === "fxMode") engineChanged(); if (o && id in o && (id !== "engine" || engineFits(o[id], sys?.[1]))) { if ($(id).type === "checkbox") $(id).checked = o[id]; else $(id).value = o[id]; } });
   engineChanged(); renderDomains(); $("intensity").oninput(); $("errorDelay").oninput();
 }
 function opts() {
@@ -442,6 +468,8 @@ setInterval(() => {
   } else status("⚠ El juego parece congelado. Pulsa 🚨 EMERGENCIA.");
 }, 1000);
 function startGame(recovering) {
+  filterEngines(); engineChanged();
+  prepareChr().catch(e => console.warn(e));
   show("s-play"); setLite(crashedBefore); alive(true);
   if (crashedBefore) $("clipOn").checked = false;
   Object.assign(window, {EJS_player:"#game", EJS_core:sys[1], EJS_gameUrl:picked, EJS_startOnLoaded: recovering,
@@ -507,19 +535,62 @@ function applyLayer(s, layer, o) {
   if (result.changed) gm().loadState(s);
   if (!$("lockUnits").checked) {
     units = units.concat(added);
-    let extra = units.filter(persistent).length - (o.engine === "n64gfx" ? Math.max(o.maxInfinite, 1000) : o.maxInfinite);
+    let extra = units.filter(persistent).length - (consoleEngine(o.engine) ? Math.max(o.maxInfinite, 1000) : o.maxInfinite);
     units = units.filter(u => !(persistent(u) && extra-- > 0));
   } else units = units.concat(added.filter(u => !persistent(u)));
   refresh(); return before;
 }
 function makeLayer(s, o) { return RTC.generate(s, o); }
+// Gráficos de NES (CHR-ROM): no están en el savestate, así que se editan en la memoria del emulador
+let chr = null; // {data: copia original, at: dónde está en la memoria del emulador}
+async function prepareChr() {
+  chr = null; $("chrRestore").hidden = true;
+  if (sys[1] !== "nes") return;
+  const rom = new Uint8Array(await picked.arrayBuffer());
+  if (String.fromCharCode(...rom.subarray(0, 3)) !== "NES") return;
+  const start = 16 + (rom[6] & 4 ? 512 : 0) + rom[4] * 16384, data = rom.slice(start, start + rom[5] * 8192);
+  if (data.length) { chr = {data, at: null}; $("chrRestore").hidden = false; }
+}
+const heap = () => gm().Module.HEAPU8;
+function findInHeap(data) {
+  const memory = heap(), found = [];
+  let anchor = data.findIndex(b => b !== 0 && b !== 255); if (anchor < 0) anchor = 0;
+  for (let i = memory.indexOf(data[anchor]); i >= 0 && found.length < 4; i = memory.indexOf(data[anchor], i + 1)) {
+    const from = i - anchor; let j = 0;
+    while (j < data.length && memory[from + j] === data[j]) j++;
+    if (j === data.length) found.push(from);
+  }
+  return found;
+}
+function patchChr(o) {
+  if (!chr) return {error: "para cambiar los gráficos, carga el archivo .nes sin comprimir"};
+  if (!chr.at) { const at = findInHeap(chr.data); if (!at.length) return {error: "no encontré los gráficos del cartucho en este núcleo"}; chr.at = at; }
+  const level = {soft: 0, medium: 1, wild: 2}[o.fxStrength] ?? 1; let count = 0;
+  for (let n = Math.min(o.intensity, 100); n > 0; n--) {
+    const memory = heap();
+    for (const [a, bytes] of RTC.tileEdit((from, size) => Array.from(memory.subarray(chr.at[0] + from, chr.at[0] + from + size)), chr.data.length, "nes", level)) {
+      chr.at.forEach(base => memory.set(bytes, base + a)); count++;
+    }
+  }
+  return {count};
+}
+function restoreChr() {
+  if (!chr?.at) return false;
+  chr.at.forEach(base => heap().set(chr.data, base)); return true;
+}
+$("chrRestore").onclick = () => guard(() => status(restoreChr() ? "Gráficos originales restaurados." : "Los gráficos del cartucho no se han cambiado."));
 function blast(quiet, extra) {
   return guard(() => {
-    const o = {...opts(), ...extra}, s = gm().getState(), layer = makeLayer(s, o);
+    const o = {...opts(), ...extra}, s = gm().getState();
+    // gráficos de NES guardados en el cartucho: se cambian directamente en la memoria del emulador
+    const live = o.engine === "nesfx" && ["all", "tiles"].includes(o.fxMode) && !RTC.memoryMap(s, "nes")?.some(d => d.id === "CHR-RAM");
+    o.chrLive = live;
+    const layer = makeLayer(s, o), graphics = live ? patchChr(o) : null;
+    const extra_ = !graphics ? "" : graphics.error || "gráficos del cartucho cambiados: " + graphics.count;
     if (!clean) { clean = s.slice(); remember(); }
-    if (!layer.length) { if (!quiet) status("No se generaron unidades: prueba más Intensity, otra lista u otro dominio."); return; }
+    if (!layer.length) { if (!quiet) status(graphics ? "💥 " + extra_ : "No se generaron unidades: prueba más Intensity, otra lista u otro dominio."); return; }
     history.push(applyLayer(s, layer, o)); while (history.length > limit(2, 5)) history.shift();
-    if (!quiet) status("💥 " + NAMES[o.engine] + ": " + layer.length + " unidades");
+    if (!quiet) status("💥 " + NAMES[o.engine] + ": " + layer.length + " unidades" + (extra_ ? " · " + extra_ : ""));
   });
 }
 // Las unidades se ejecutan por tandas: reescribir el savestate en cada cuadro es demasiado lento
@@ -537,6 +608,7 @@ setInterval(() => {
 }, 16);
 function stopAuto() { stopChaos(); autoOn = false; $("auto").textContent = "▶ Start Auto-Corrupt"; }
 $("blast").onclick = $("blast2").onclick = () => blast();
+$("fxAll").onclick = () => blast(false, {fxMode: "all"});
 // TODO siempre usa todos los instrumentos
 $("gfxAll").onclick = () => blast(false, {engine: "n64gfx", gfxMode: "all", gfxInstrument: ""});
 $("gfxNoCol").onclick = () => blast(false, {engine: "n64gfx", gfxMode: "nocol", gfxInstrument: ""});
@@ -622,9 +694,15 @@ $("ghCorrupt").onclick = () => guard(() => {
 });
 $("ghRaw").onclick = () => guard(() => addStash({name: "Raw " + (serial++), state: gm().getState(), layer: []}));
 const selected = () => stash[$("stash").selectedIndex];
+// las capas de las engines de consola se vuelven a generar con la engine elegida (o la de la consola)
+function rerollGraphics(state) {
+  const o = opts();
+  if (!consoleEngine(o.engine)) o.engine = Object.keys(NAMES).find(e => consoleEngine(e) && engineFits(e, sys[1]));
+  return RTC.generate(state, o);
+}
 $("ghReroll").onclick = () => guard(() => {
   const x = selected(); if (!x) return status("Selecciona algo en Stash History.");
-  const item = {name: x.name.replace(/ ↻$/, "") + " ↻", state: x.state, layer: x.layer.some(u => u.gfx) ? RTC.generate(x.state, {...opts(), engine: "n64gfx"}) : RTC.reroll(x.layer, x.state, opts().ranges)};
+  const item = {name: x.name.replace(/ ↻$/, "") + " ↻", state: x.state, layer: x.layer.some(u => u.gfx) ? rerollGraphics(x.state) : RTC.reroll(x.layer, x.state, opts().ranges)};
   if (replay(item)) addStash(item);
 });
 $("ghToggle").onclick = () => {
@@ -851,7 +929,7 @@ $("fStart").onclick = () => {
 $("fResume").onclick = () => { const d = savedZones(); if (d) beginFinder(d.items, d.index); };
 function testZone() {
   if (!finder) return status("Primero inicia una búsqueda.");
-  if ($("engine").value === "n64gfx") return status("El buscador de zonas no sirve con la N64 Engine. Elige otro engine.");
+  if (consoleEngine($("engine").value)) return status("El buscador de zonas no sirve con las engines de consola. Elige otro engine.");
   guard(() => {
     stopAuto(); clearUnits();
     const z = finder.items[finder.index], o = {...opts(), ranges: [[z.from, z.to]]};
@@ -897,7 +975,7 @@ $("fPreset").onclick = () => {
 let chaosTimer = null, chaosSaved = null;
 Object.entries(NAMES).forEach(([id, name]) => {
   const l = document.createElement("label"), c = document.createElement("input");
-  c.type = "checkbox"; c.value = id; c.checked = !["custom","vector","cluster","n64gfx"].includes(id);
+  c.type = "checkbox"; c.value = id; c.checked = !["custom","vector","cluster"].includes(id) && !consoleEngine(id);
   l.append(name, c); $("cEngines").append(l);
 });
 function stopChaos() {

@@ -472,9 +472,209 @@ const RTC = (() => {
     return layer;
   }
 
+  // ---- Engines por consola (propias, no son de RTCV). Cada una conoce el formato de gráficos y datos de su consola ----
+  const STRENGTH = {soft: 0, medium: 1, wild: 2};
+  // Filas de un tile de 8x8: posiciones de los bytes de la fila r
+  const TILES = {
+    nes: {size: 16, row: r => [r, r + 8]},                      // 2 bits, dos planos separados
+    gb: {size: 16, row: r => [r * 2, r * 2 + 1]},               // 2 bits intercalados
+    snes: {size: 32, row: r => [r * 2, r * 2 + 1, r * 2 + 16, r * 2 + 17]}, // 4 bits en dos mitades
+    packed: {size: 32, row: r => [r * 4, r * 4 + 1, r * 4 + 2, r * 4 + 3]}  // 4 bits empaquetados (Genesis, GBA)
+  };
+  // Cambia un grupo de tiles seguidos. read(desde, n) devuelve bytes; devuelve [[desde, bytes nuevos]]
+  function tileEdit(read, length, format, level) {
+    const {size, row} = TILES[format], count = [1, 4, 16][level], n = size * count, total = Math.floor(length / size) - count;
+    if (total < 1) return [];
+    const used = () => { for (let i = 0; i < 40; i++) { const a = rnd(total) * size, v = read(a, n); if (new Set(v).size > 2) return [a, v]; } return null; };
+    const first = used(); if (!first) return [];
+    const [a, old] = first, v = old.slice(), effect = rnd(6);
+    if (effect === 0) { const second = used(); if (!second) return []; return [[a, second[1]], [second[0], old]]; } // intercambiar
+    for (let t = 0; t < n; t += size) {
+      if (effect === 1) for (let r = 0; r < 8; r++) row(r).forEach((p, j) => v[t + p] = old[t + row(7 - r)[j]]); // de cabeza
+      if (effect === 2) for (let i = 0; i < size; i++) v[t + i] ^= 255;                                          // invertir
+      if (effect === 3) for (let r = 0; r < 8; r++) row(r).forEach((p, j) => v[t + p] = old[t + row((r + 3) % 8)[j]]); // corrido
+      if (effect === 4) for (let i = 0; i < 3; i++) row(rnd(8)).forEach(p => v[t + p] = rnd(256));               // rayas de ruido
+      if (effect === 5) for (let i = 0; i < size; i++) v[t + i] = old[i];                                        // un tile repetido
+    }
+    return [[a, v]];
+  }
+  const fxUnit = (a, value, o, life = 1) => unit({a, n: value.length, value, life: o.fxHold ? 0 : life, gfx: true});
+  const area = (map, id) => map.find(d => d.id === id);
+  const stateTiles = (id, format, limit) => (s, map, o, level) => {
+    const d = area(map, id); if (!d) return [];
+    return tileEdit((a, n) => bytes(s, d.a + a, n), Math.min(d.n, limit || d.n), format, level).map(([a, v]) => fxUnit(d.a + a, v, o));
+  };
+  // Paletas. kind: "nes" = 1 byte (0-63); "le" / "be" = color de 16 bits; mask = bits que usa la consola
+  const palettes = (ids, kind, mask) => (s, map, o, level) => {
+    const list = ids.map(id => area(map, id)).filter(Boolean); if (!list.length) return [];
+    const d = pick(list), width = kind === "nes" ? 1 : 2, total = Math.floor(d.n / width), out = [];
+    const read = i => width === 1 ? s[d.a + i] : kind === "le" ? s[d.a + i*2] | s[d.a + i*2 + 1] << 8 : s[d.a + i*2] << 8 | s[d.a + i*2 + 1];
+    const write = (i, c) => out.push(fxUnit(d.a + i * width, width === 1 ? [c] : kind === "le" ? [c & 255, c >> 8] : [c >> 8, c & 255], o));
+    const count = [1, 4, 16][level], from = rnd(Math.max(1, total - count)), effect = rnd(3);
+    for (let n = 0; n < count && n < total; n++) {
+      const i = from + n;
+      if (effect === 0) write(i, rnd(mask + 1));
+      else if (effect === 1) write(i, (read(i) ^ mask) & mask);   // negativo
+      else write(i, read(from + (n + 1 + rnd(3)) % count) & mask || rnd(mask + 1)); // colores cambiados de sitio
+    }
+    return out;
+  };
+  // Números: busca valores pequeños (vidas, puntos, tiempo, contadores) y los cambia. width = bytes por valor
+  const numbers = (ranges, width) => (s, map, o, level) => {
+    const out = [], spots = ranges.map(([id, from, trim]) => ({d: area(map, id), from, trim})).filter(x => x.d);
+    if (!spots.length) return [];
+    let wanted = [1, 3, 8][level];
+    for (let tries = 0; tries < 3000 && wanted; tries++) {
+      const {d, from, trim} = pick(spots), length = d.n - from - trim;
+      const a = d.a + from + rnd(Math.floor(length / width)) * width, value = Number(toInt(bytes(s, a, width)));
+      if (value < 1 || value > (width === 1 ? 99 : 999)) continue;
+      let next;
+      if (value <= 9) next = (value + 1 + rnd(9)) % 10;                       // un dígito cambia por otro
+      else { const step = [3, 25, 150][level]; next = Math.max(0, value + (rnd(2) ? 1 : -1) * (1 + rnd(step))); }
+      if (width === 1) next = Math.min(255, next);
+      out.push(fxUnit(a, fromInt(BigInt(next), width), o)); wanted--;
+    }
+    return out;
+  };
+  // Sprites: cambia qué dibujo usan y sus atributos. El juego los reescribe seguido, así que se mantienen unos segundos
+  const scramble = (s, a, entry, fields, o, level) => {
+    const out = [];
+    for (let n = [1, 5, 16][level]; n > 0; n--) {
+      const at = a + rnd(entry.count) * entry.size;
+      for (const f of level === 2 ? fields.concat(entry.position) : fields) out.push(fxUnit(at + f, [rnd(256)], o, 180));
+    }
+    return out;
+  };
+  const spritesIn = (id, size, fields, position) => (s, map, o, level) => {
+    const d = area(map, id); return d ? scramble(s, d.a, {size, count: Math.floor(d.n / size), position}, fields, o, level) : [];
+  };
+  // NES: además de la OAM, la copia que casi todos los juegos guardan en la RAM (0x200)
+  function nesSprites(s, map, o, level) {
+    const ram = area(map, "RAM"), oam = area(map, "OAM"), entry = {size: 4, count: 64, position: [0, 3]};
+    return [...(ram ? scramble(s, ram.a + 0x200, entry, [1, 2], o, level) : []), ...(oam ? scramble(s, oam.a, entry, [1, 2], o, level) : [])];
+  }
+  // Genesis: la tabla de sprites está en la VRAM, donde diga el registro 5 del chip de video
+  function mdSprites(s, map, o, level) {
+    const vram = area(map, "VRAM"), vsram = area(map, "VSRAM"); if (!vram || !vsram) return [];
+    const base = (s[vsram.a + 0x80 + 5] & 0x7E) << 9;
+    return scramble(s, vram.a + base, {size: 8, count: 80, position: [0, 6]}, [4, 5, 2], o, level);
+  }
+  // Mapas de fondo: rectángulos de casillas cambiadas o copiadas de otra parte (también afecta textos)
+  const tilemap = (id, start, length) => (s, map, o, level) => {
+    const d = area(map, id); if (!d) return [];
+    const w = [2, 5, 12][level], h = [1, 3, 5][level], out = [], size = length || d.n;
+    const at = () => start + rnd(Math.floor(size / 32) - h) * 32 + rnd(32 - w);
+    const to = at(), from = at(), mode = rnd(3), fill = s[d.a + from];
+    for (let y = 0; y < h; y++) out.push(fxUnit(d.a + to + y * 32, mode === 0 ? bytes(s, d.a + from + y * 32, w) : mode === 1 ? randomBytes(w) : Array(w).fill(fill), o));
+    return out;
+  };
+  // Genesis: el scroll vertical por columnas
+  function mdScroll(s, map, o, level) {
+    const d = area(map, "VSRAM"); if (!d) return [];
+    return Array.from({length: [1, 4, 20][level]}, () => { const v = rnd([16, 80, 512][level]); return fxUnit(d.a + rnd(40) * 2, [v & 255, v >> 8], o, 120); });
+  }
+  // PS1: la VRAM es una imagen de 1024 x 512 (texturas, paletas y pantalla). Se cambian rectángulos
+  function psxTextures(s, map, o, level) {
+    const d = area(map, "VRAM"); if (!d) return [];
+    const w = [16, 48, 96][level] * 2, h = [16, 32, 96][level];
+    const used = () => { for (let i = 0; i < 40; i++) { const x = rnd((2048 - w) / 2) * 2, y = rnd(512 - h);
+      if (new Set(bytes(s, d.a + (y + (h >> 1)) * 2048 + x, w)).size > 6) return [x, y]; } return null; };
+    const to = used(), from = used(); if (!to || !from) return [];
+    const effect = rnd(5), move = 2 * (1 + rnd(12)), out = [];
+    const line = (p, y) => bytes(s, d.a + (p[1] + y) * 2048 + p[0], w);
+    for (let y = 0; y < h; y++) {
+      let v = line(to, y);
+      if (effect === 0) v = line(from, y);                                   // pega otra textura encima
+      if (effect === 1) v = line(to, h - 1 - y);                             // de cabeza
+      if (effect === 2) v = v.map((b, i) => b ^ (i % 2 ? 0x7F : 0xFF));      // colores invertidos
+      if (effect === 3) { const old = v; v = old.map((_, i) => old[(i + move * (y % 4)) % w]); } // imagen movida
+      if (effect === 4 && y % 4 < 2) v = line(to, 0);                        // franjas
+      out.push(fxUnit(d.a + (to[1] + y) * 2048 + to[0], v, o));
+    }
+    return out;
+  }
+  // Audio. PS1: bloques ADPCM de 16 bytes; solo se tocan los 14 de sonido, no la cabecera
+  function psxAudio(s, map, o, level) {
+    const d = area(map, "SPURAM"); if (!d) return [];
+    const count = [8, 48, 192][level];
+    for (let tries = 0; tries < 200; tries++) {
+      const from = 0x1000 + rnd((d.n - 0x1000) / 16 - count) * 16, v = bytes(s, d.a + from, count * 16);
+      let good = new Set(v).size > 40;
+      for (let i = 0; good && i < v.length; i += 16) good = (v[i] & 15) <= 12 && v[i] >> 4 <= 4 && v[i+1] <= 7;
+      if (!good) continue;
+      const effect = rnd(3), out = [];
+      for (let i = 0; i < v.length; i += 16) {
+        const data = v.slice(i + 2, i + 16);
+        out.push(fxUnit(d.a + from + i + 2, effect === 0 ? data.reverse() : effect === 1 ? data.map(b => b ^ 0x88) : data.map(b => Math.random() < [0.08, 0.2, 0.5][level] ? rnd(256) : b), o));
+      }
+      return out;
+    }
+    return [];
+  }
+  // SNES (experimental): bloques BRR de 9 bytes reconocidos por sus cabeceras
+  function snesAudio(s, map, o, level) {
+    const d = area(map, "APURAM"); if (!d) return [];
+    const count = [8, 24, 64][level];
+    for (let tries = 0; tries < 6000; tries++) {
+      const from = 0x200 + rnd(d.n - 0x200 - count * 9);
+      let good = true;
+      for (let i = 0; good && i < count; i++) { const h = s[d.a + from + i * 9]; good = h >> 4 >= 1 && h >> 4 <= 12 && !(h & 1); }
+      if (!good || new Set(bytes(s, d.a + from, count * 9)).size < 30) continue;
+      return Array.from({length: count}, (_, i) => { const a = d.a + from + i * 9 + 1;
+        return fxUnit(a, bytes(s, a, 8).map(b => Math.random() < [0.1, 0.3, 0.7][level] ? rnd(256) : b), o); });
+    }
+    return [];
+  }
+  function gbAudio(s, map, o) {
+    const d = area(map, "WAVERAM"); return d ? [fxUnit(d.a, Math.random() < 0.5 ? randomBytes(16) : bytes(s, d.a, 16).map(b => b ^ 255), o, 600)] : [];
+  }
+  // Game Boy: paletas de color (GBC) y los registros de paleta clásicos (FF47-FF49, dentro del bloque de HRAM)
+  function gbPalettes(s, map, o, level) {
+    const oam = area(map, "OAM");
+    const color = palettes(["BGPAL", "OBJPAL"], "le", 0x7FFF)(s, map, o, level);
+    return oam ? [...color, fxUnit(oam.a + 0x147 + rnd(3), [rnd(256)], o, 120)] : color;
+  }
+  const mode = (label, apply) => ({label, apply});
+  // chrLive: la NES guarda los gráficos de muchos juegos en el cartucho, fuera del savestate; el launcher los cambia en la memoria del emulador
+  const CONSOLES = {
+    nesfx: {core: "nes", name: "NES Engine", info: "Corrompe casi todo: gráficos, colores, fondos y textos, sprites y números.", modes: {
+      tiles: mode("Gráficos (tiles)", stateTiles("CHR-RAM", "nes")), palettes: mode("Colores", palettes(["PALRAM"], "nes", 63)),
+      maps: mode("Fondos y textos", tilemap("VRAM", 0)), sprites: mode("Sprites", nesSprites),
+      numbers: mode("Números y valores", numbers([["RAM", 0, 0x700], ["RAM", 0x300, 0], ["RAM", 0x300, 0]], 1))}},
+    snesfx: {core: "snes", name: "SNES Engine", info: "Estilo SNES: tiles de 16 colores, paletas de color, sprites y números.", modes: {
+      tiles: mode("Gráficos y fondos", stateTiles("VRAM", "snes")), palettes: mode("Colores", palettes(["CGRAM"], "be", 0x7FFF)),
+      sprites: mode("Sprites", spritesIn("OAM", 4, [2, 3], [0, 1])), numbers: mode("Números y valores", numbers([["WRAM", 0, 0x1FF00], ["WRAM", 0x2000, 0]], 1)),
+      audio: mode("Audio (experimental)", snesAudio)}},
+    gbfx: {core: "gb", name: "Game Boy Engine", info: "Estilo Game Boy: tiles, mapas de fondo, tonos, sprites y números.", modes: {
+      tiles: mode("Gráficos (tiles)", stateTiles("VRAM", "gb")), maps: mode("Fondos y textos", tilemap("VRAM", 0x1800, 0x800)),
+      palettes: mode("Tonos y colores", gbPalettes), sprites: mode("Sprites", spritesIn("OAM", 4, [2, 3], [0, 1])),
+      numbers: mode("Números y valores", numbers([["WRAM", 0, 0x100]], 1)), audio: mode("Audio (onda)", gbAudio)}},
+    gbafx: {core: "gba", name: "GBA Engine", info: "Estilo GBA: gráficos, paletas, sprites y números.", modes: {
+      tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["PALRAM"], "le", 0x7FFF)),
+      sprites: mode("Sprites", spritesIn("OAM", 8, [1, 3, 4, 5], [0, 2])), numbers: mode("Números y valores", numbers([["EWRAM", 0, 0], ["IWRAM", 0, 0x400]], 2))}},
+    mdfx: {core: "segaMD", name: "Genesis Engine", info: "Estilo Genesis: tiles, colores, sprites, scroll y números.", modes: {
+      tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["CRAM"], "le", 0x1FF)),
+      sprites: mode("Sprites", mdSprites), scroll: mode("Pantalla que se tuerce (scroll)", mdScroll),
+      numbers: mode("Números y valores", numbers([["68KRAM", 0, 0x400]], 2))}},
+    psxfx: {core: "psx", name: "PS1 Engine", info: "Estilo PS1: texturas y pantalla en la VRAM, sonido y números.", modes: {
+      tiles: mode("Texturas e imágenes", psxTextures), numbers: mode("Números y valores", numbers([["MAINRAM", 0x10000, 0]], 4)),
+      audio: mode("Audio", psxAudio)}}
+  };
+  function consoleFx(s, o) {
+    const engine = CONSOLES[o.engine], map = memoryMap(s, engine.core);
+    if (!map) throw new Error("La " + engine.name + " solo funciona con su consola");
+    const level = STRENGTH[o.fxStrength] ?? 1, all = !engine.modes[o.fxMode];
+    const list = all ? Object.values(engine.modes) : [engine.modes[o.fxMode]], layer = [];
+    // en TODO cada tipo recibe la intensidad completa
+    for (const m of list) for (let i = Math.min(o.intensity, 100); i > 0; i--) layer.push(...m.apply(s, map, o, level));
+    if (!layer.length && !o.chrLive) throw new Error("No encontré datos para ese modo en este momento. Avanza en el juego o prueba otro modo");
+    return layer;
+  }
+
   // Blast Radius
   function generate(s, o) {
     if (o.engine === "n64gfx") return n64graphics(s, o);
+    if (CONSOLES[o.engine]) return consoleFx(s, o);
     const ds = domains(s, o.ranges);
     if (!ds.length) throw new Error("Selecciona al menos un dominio de memoria suficientemente grande");
     const intensity = PERSISTENT(o) ? Math.min(o.intensity, o.maxInfinite) : o.intensity;
@@ -530,6 +730,6 @@ const RTC = (() => {
     return layer.map(u => u.source === "value" ? {...u, value: randomBytes(u.n)}
       : u.src !== u.a && ds.length ? {...u, src: target(ds, u.n, u.a % u.n)} : {...u});
   }
-  return {domain, domains, memoryMap, findModels, findTextures, findScales, findAudio, findCollisions, instruments, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
+  return {CONSOLES, tileEdit, domain, domains, memoryMap, findModels, findTextures, findScales, findAudio, findCollisions, instruments, parseList, LISTS, generate, activate, step, reroll, PERSISTENT};
 })();
 if (typeof module !== "undefined") module.exports = RTC;
