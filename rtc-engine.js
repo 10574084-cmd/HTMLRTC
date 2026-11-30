@@ -340,39 +340,53 @@ const RTC = (() => {
     }
     return {books, samples, tunings};
   }
-  // Deforma el libro: cambia cómo suena esa muestra
+  // Los modos de audio nunca cambian punteros ni longitudes: el juego puede estar reproduciendo ese sonido en ese momento
+  const bookUnits = (R, b, v, o) => v.map(x => Math.max(-8192, Math.min(8192, Math.round(x))))
+    .map((x, i) => gfxUnit(R + ((b.k + 8 + i * 2) ^ 2), [x & 255, (x >> 8) & 255], o));
+  // cada libro se cambia una sola vez por golpe
+  const take = list => { const free = list.filter(x => !x.used); if (!free.length) return null; const x = pick(free); x.used = true; return x; };
+  // Deforma el libro: cambia cómo suena esa muestra. Cada punto de intensidad toca hasta 3 instrumentos
   function timbre(s, R, books, o, level) {
-    const b = pick(books), rows = Array.from({length: b.predictors * 2}, (_, i) => b.coefs.slice(i * 8, i * 8 + 8));
-    let effect = rnd(level === 0 ? 1 : 4);
-    // si ya está casi en silencio, se le mete ruido en vez de bajarlo más (así se sigue reconociendo)
-    if (b.coefs.every(x => Math.abs(x) < 600)) effect = 3;
-    let v;
-    if (effect === 0) { const f = between(...[[0.75, 0.95], [0.35, 0.8], [0.1, 1.15]][level]); v = rows.flat().map(x => x * f); }
-    else if (effect === 1) v = rows.map((_, i) => rows[i ^ 1]).flat();
-    else if (effect === 2) v = rows.map((r, i) => i % 2 ? r.slice().reverse() : r).flat();
-    else { const noise = [150, 400, 900][level]; v = rows.flat().map(x => x + between(-noise, noise)); }
-    v = v.map(x => Math.max(-8192, Math.min(8192, Math.round(x))));
-    return v.map((x, i) => gfxUnit(R + ((b.k + 8 + i * 2) ^ 2), [x & 255, (x >> 8) & 255], o));
+    const out = [];
+    for (let n = 0; n < 3; n++) {
+      const b = take(books); if (!b) break;
+      const rows = Array.from({length: b.predictors * 2}, (_, i) => b.coefs.slice(i * 8, i * 8 + 8));
+      let effect = rnd(level === 0 ? 1 : 4);
+      // si ya está casi en silencio, se le mete ruido en vez de bajarlo más (así se sigue reconociendo)
+      if (b.coefs.every(x => Math.abs(x) < 600)) effect = 3;
+      let v;
+      if (effect === 0) { const f = between(...[[0.6, 0.85], [0.2, 0.55], [-1, -0.4]][level]); v = rows.flat().map(x => x * f); }
+      else if (effect === 1) v = rows.map((_, i) => rows[i ^ 1]).flat();
+      else if (effect === 2) v = rows.map((r, i) => i % 2 ? r.slice().reverse() : r).flat();
+      else { const noise = [250, 800, 2000][level]; v = rows.flat().map(x => x + between(-noise, noise)); }
+      out.push(...bookUnits(R, b, v, o));
+    }
+    return out;
   }
+  // Tono: siempre se calcula sobre la afinación original y con tope, para que los golpes no se acumulen.
+  // Subirlo mucho hace que el motor de audio pida demasiados datos, así que hacia arriba el límite es menor
+  const pitches = new Map();
   function retune(s, R, tunings, o, level) {
-    const t = pick(tunings), up = between(...[[1.06, 1.2], [1.2, 1.7], [1.5, 3]][level]);
-    const raw = new Uint8Array(4); new DataView(raw.buffer).setFloat32(0, t.value * (Math.random() < 0.5 ? up : 1 / up), true);
+    const t = take(tunings); if (!t) return [];
+    let saved = pitches.get(t.k);
+    if (!saved || Math.abs(saved.last - t.value) > 1e-4) saved = {original: t.value};
+    const factor = Math.random() < 0.5 ? between(...[[1.06, 1.15], [1.18, 1.35], [1.35, 1.5]][level])
+      : between(...[[0.82, 0.92], [0.6, 0.75], [0.4, 0.55]][level]);
+    const value = Math.min(saved.original * factor, Math.max(saved.original, 2));
+    const raw = new Uint8Array(4), view = new DataView(raw.buffer); view.setFloat32(0, value, true);
+    saved.last = view.getFloat32(0, true); pitches.set(t.k, saved);
     return [gfxUnit(R + t.k, Array.from(raw), o)];
   }
-  // Intercambia dos muestras: un instrumento suena con el sonido de otro
-  function swapSamples(s, R, chosen, o, level, all) {
-    // cada muestra se mueve una sola vez por golpe; si no, dos intercambios se pisan y se pierde un sonido
-    const free = x => !x.used, first = chosen.filter(free);
-    if (!first.length) return [];
-    const a = pick(first), others = all.filter(x => free(x) && x.book !== a.book);
-    if (!others.length) return [];
-    const b = pick(others), at = x => R + x.p - 8;
-    a.used = b.used = true;
-    return [gfxUnit(at(a), bytes(s, at(b), 12), o), gfxUnit(at(b), bytes(s, at(a), 12), o)];
+  // Cruza dos instrumentos: cada muestra se reconstruye con el libro de la otra
+  function cross(s, R, chosen, o, level, all) {
+    const a = take(chosen); if (!a) return [];
+    const b = take(all); if (!b) return [];
+    const n = Math.min(a.coefs.length, b.coefs.length);
+    return [...bookUnits(R, a, b.coefs.slice(0, n), o), ...bookUnits(R, b, a.coefs.slice(0, n), o)];
   }
 
   const GFX = {models: [findModels, stretch, "modelos"], textures: [findTextures, paint, "texturas"], scales: [findScales, rescale, "escalas"]};
-  const SOUND = {timbre: ["books", timbre], pitch: ["tunings", retune], swap: ["samples", swapSamples]};
+  const SOUND = {timbre: ["books", timbre], pitch: ["tunings", retune], swap: ["books", cross]};
   const GROUPS = {mix: Object.keys(GFX), audio: Object.keys(SOUND), all: [...Object.keys(GFX), ...Object.keys(SOUND)]};
   const instruments = (s, core = "n64") => { const map = memoryMap(s, core); return map ? findAudio(s, map[0].a).books : []; };
   function n64graphics(s, o) {

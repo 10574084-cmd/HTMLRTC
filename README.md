@@ -31,10 +31,10 @@ Engine propia (no es de RTCV), solo para Nintendo 64. Busca en la RDRAM datos co
 
 - **Instrumentos, timbre:** deforma los coeficientes de las muestras de audio ADPCM.
 - **Instrumentos, tono:** cambia la afinación para que suene más agudo o grave.
-- **Instrumentos intercambiados:** un instrumento suena con la muestra de otro.
+- **Instrumentos cruzados:** dos instrumentos se reconstruyen con los coeficientes del otro.
 - **Instrumento por separado:** con Buscar instrumentos se elige uno de la lista. Van numerados, sin nombres.
 - **Corromper TODO:** aplica de una vez cada tipo que encuentre, gráficos y audio.
 
-El tono y el intercambio buscan el formato de audio que usan juegos como Super Mario 64; no sirven para todos. El audio se ha probado solo con datos simulados, y puede sonar muy fuerte.
+Los modos de audio no cambian punteros ni longitudes, y el tono tiene un tope, para reducir los crasheos. El tono busca el formato de audio que usan juegos como Super Mario 64; no sirven para todos. El audio se ha probado solo con datos simulados, y puede sonar muy fuerte.
 
 La detección es por aproximación: no sabe qué objeto es cada dato. Probada con datos simulados dentro del emulador, no con un juego comercial.
