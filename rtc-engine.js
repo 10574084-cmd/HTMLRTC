@@ -106,6 +106,29 @@ const RTC = (() => {
         ["ITCM", "ITCM", "código rápido", "bus"], ["MSWI", "WRAM", "RAM compartida", "bus"], ["M7ER", "ARM7RAM", "RAM del procesador secundario", "bus"]]
         .filter(([k]) => found[k]).map(([k, id, desc, kind]) => D(id, id + " · " + desc, ...found[k], kind));
     },
+    // FinalBurn Neo, solo Neo Geo: RAM 68000, RAM Z80, dos bancos de paleta y VRAM van seguidos. Delante hay variables
+    // del sonido (1596 bytes en este núcleo) y, según la BIOS, la memory card (128 KB) y la NVRAM (64 KB)
+    arcade(s, m, len) {
+      let best = null;
+      for (const extra of [0x30000, 0x20000, 0x10000, 0]) {
+        const ram = m + 1596 + extra, v = ram + 0x10000 + 0x800 + 0x4000;
+        if (v + 0x20000 > m + len) continue;
+        // La VRAM se reconoce por el zoom (usa 12 bits) y la posición X (los 7 bits bajos no se usan)
+        let zoom = 0, x = 0, used = 0;
+        for (let i = 0; i < 381 * 2; i += 2) {
+          if (s[v + 0x10001 + i] <= 0x0F) zoom++;
+          if (!(s[v + 0x10800 + i] & 0x7F)) x++;
+          if (s[v + 0x10000 + i] || s[v + 0x10400 + i] || s[v + 0x10801 + i]) used++;
+        }
+        if (zoom >= 373 && x >= 343 && used >= 8 && (!best || used > best.used)) best = {ram, v, used};
+      }
+      if (!best) return null;
+      const {ram, v} = best;
+      return [D("SPRMAP", "SPRMAP · piezas de sprites y fondos", v, 0xE000, "main"), D("FIXMAP", "FIXMAP · textos y marcador", v + 0xE000, 0xA00, ""),
+        D("ZOOM", "ZOOM · tamaño de los sprites", v + 0x10000, 0x400, ""), D("POSY", "POSY · altura y unión de sprites", v + 0x10400, 0x400, ""),
+        D("POSX", "POSX · posición horizontal", v + 0x10800, 0x400, ""), D("PALRAM", "PALRAM · paletas", ram + 0x10800, 0x4000, "bus"),
+        D("68KRAM", "68KRAM · RAM principal", ram, 0x10000, "bus"), D("Z80RAM", "Z80RAM · RAM del sonido", ram + 0x10000, 0x800, "bus")];
+    },
     n64(s, m, len) { // Mupen64Plus-Next: formato M64+SAVE
       const ram = m + 444, sp = ram + 0x800000;
       if (text(s, m, 8) !== "M64+SAVE" || len < 444 + 0x800000 + 0x2000) return null;
@@ -654,9 +677,118 @@ const RTC = (() => {
     const color = palettes(["BGPAL", "OBJPAL"], "le", 0x7FFF)(s, map, o, level);
     return oam ? [...color, fxUnit(oam.a + 0x147 + rnd(3), [rnd(256)], o, 120)] : color;
   }
+  const word = (s, a) => s[a] | s[a+1] << 8;
+  const toWords = list => list.flatMap(w => [w & 255, w >> 8 & 255]);
+  // Busca un tramo con datos (no vacío) de "length" bytes dentro de una zona
+  const busy = (s, a, n, length, align, test) => {
+    for (let i = 0; i < 80 && n > length; i++) {
+      const at = a + rnd(Math.floor((n - length) / align)) * align, v = bytes(s, at, length);
+      if (test ? test(v) : new Set(v).size > 2) return [at, v];
+    }
+    return null;
+  };
+  // Neo Geo: cada casilla de un sprite son 2 palabras (número de dibujo y atributos: paleta y volteo)
+  function neoTiles(s, map, o, level) {
+    const d = area(map, "SPRMAP"), count = [4, 16, 64][level];
+    const to = d && busy(s, d.a, d.n, count * 4, 4); if (!to) return [];
+    const [a, old] = to, effect = rnd(5), delta = 1 + rnd([4, 32, 512][level]);
+    const from = busy(s, d.a, d.n, count * 4, 4) || to;
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      let tile = old[i*4] | old[i*4+1] << 8, attr = old[i*4+2] | old[i*4+3] << 8;
+      if (effect === 0) tile = tile + delta & 0xFFFF;                 // piezas corridas
+      if (effect === 1) { tile = word(s, from[0] + i*4); attr = word(s, from[0] + i*4 + 2); } // piezas de otro sprite
+      if (effect === 2) attr ^= 1 + rnd(3);                           // volteadas
+      if (effect === 3) attr = attr & 0x00FF | rnd(256) << 8;         // otra paleta
+      if (effect === 4) tile = word(s, a);                            // una pieza repetida
+      out.push(...toWords([tile, attr]));
+    }
+    return [fxUnit(a, out, o, 90)];
+  }
+  // Neo Geo: el chip encoge cada sprite por separado (ancho en 4 bits, alto en 8)
+  function neoZoom(s, map, o, level) {
+    const d = area(map, "ZOOM"), sy = area(map, "POSY"); if (!d || !sy) return [];
+    const count = [4, 12, 40][level], first = 1 + rnd(380 - count), effect = rnd(3), same = rnd(0x1000);
+    const out = [fxUnit(d.a + first * 2, toWords(Array.from({length: count}, (_, i) =>
+      effect === 0 ? same : effect === 1 ? rnd(0x1000) : (15 - i % 16) << 8 | 255 - (i * 24) % 256)), o, 180)];
+    if (level) out.push(fxUnit(sy.a + first * 2, toWords(Array.from({length: count}, (_, i) =>
+      word(s, sy.a + (first + i) * 2) & ~0x3F | 1 + rnd(33))), o, 180)); // estira o corta la altura
+    return out;
+  }
+  // Neo Geo: mueve grupos de sprites o rompe la unión entre sus columnas (bit 6 de la palabra de altura)
+  function neoPositions(s, map, o, level) {
+    const y = area(map, "POSY"), x = area(map, "POSX"); if (!y || !x) return [];
+    const count = [4, 12, 40][level], first = 1 + rnd(380 - count), move = (1 + rnd([12, 60, 255][level])) << 7;
+    const read = d => Array.from({length: count}, (_, i) => word(s, d.a + (first + i) * 2));
+    const effect = rnd(4);
+    if (effect === 0) return [fxUnit(x.a + first * 2, toWords(read(x).map(w => w + move & 0xFF80)), o, 150)];
+    if (effect === 1) return [fxUnit(y.a + first * 2, toWords(read(y).map(w => w + move & 0xFFFF)), o, 150)];
+    if (effect === 2) return [fxUnit(x.a + first * 2, toWords(read(x).map((w, i) => w + (i * move >> 2 & 0xFF80) & 0xFF80)), o, 150)]; // en abanico
+    return [fxUnit(y.a + first * 2, toWords(read(y).map(w => w ^ (Math.random() < 0.4 ? 0x40 : 0))), o, 150)];
+  }
+  // Neo Geo: la capa fija (marcador y textos); cada palabra es un dibujo de 12 bits y una paleta de 4
+  function neoText(s, map, o, level) {
+    const d = area(map, "FIXMAP"), count = [2, 8, 28][level];
+    const to = d && busy(s, d.a, d.n, count * 2, 2); if (!to) return [];
+    const effect = rnd(3), delta = 1 + rnd([3, 16, 128][level]), from = busy(s, d.a, d.n, count * 2, 2) || to;
+    return [fxUnit(to[0], toWords(Array.from({length: count}, (_, i) => {
+      const w = word(s, to[0] + i * 2);
+      return effect === 0 ? w & 0xF000 | w + delta & 0x0FFF : effect === 1 ? word(s, from[0] + i * 2) : w & 0x0FFF | rnd(16) << 12;
+    })), o, 60)];
+  }
+  // MAME: cada placa guarda su memoria a su manera y el savestate no pone nombres, así que las zonas se reconocen por sus datos
+  const lively = v => { let zero = 0; for (const b of v) if (!b) zero++; return zero < v.length * 0.5; };
+  const mameWhere = (s, map, length, test) => { const d = area(map, "DATA"); return d && busy(s, d.a, d.n, length, 2, test); };
+  function mameScreen(s, map, o, level) {
+    const length = [16, 64, 192][level], test = v => lively(v) && new Set(v).size > 2;
+    const to = mameWhere(s, map, length, test); if (!to) return [];
+    const [a, old] = to, effect = rnd(5), delta = 1 + rnd([4, 24, 128][level]), step = 1 + rnd(2);
+    const from = mameWhere(s, map, length, test) || to, shift = 1 + rnd(length - 1);
+    const v = effect === 0 ? old.map((b, i) => i % step ? b : b + delta & 255) // casillas corridas
+      : effect === 1 ? from[1]                                               // trozo de otra parte
+      : effect === 2 ? old.map((_, i) => old[i % (2 << rnd(3))])             // patrón repetido
+      : effect === 3 ? old.map((_, i) => old[(i + shift) % length])          // desplazado
+      : old.slice().reverse();
+    return [fxUnit(a, v, o)];
+  }
+  function mameColors(s, map, o, level) {
+    const length = [16, 64, 256][level];
+    // zonas con pocos valores distintos suelen ser atributos de color
+    const flat = Math.random() < 0.6 && mameWhere(s, map, length, v => lively(v) && new Set(v).size <= 12);
+    if (flat) { const add = 1 + rnd(15); return [fxUnit(flat[0], flat[1].map(b => b + add & 255), o)]; }
+    const spot = mameWhere(s, map, length, v => lively(v) && new Set(v).size > 8); if (!spot) return [];
+    const effect = rnd(2), out = [];
+    for (let i = 0; i + 1 < length; i += 2) { // trata el tramo como colores de 16 bits
+      const w = spot[1][i] | spot[1][i+1] << 8;
+      out.push(...toWords([effect ? w & 0x8000 | (w << 5 | w >> 10) & 0x7FFF : w ^ 0x7FFF]));
+    }
+    return [fxUnit(spot[0], out, o)];
+  }
+  function mameObjects(s, map, o, level) {
+    const size = pick([4, 8]), count = [3, 8, 24][level];
+    const to = mameWhere(s, map, size * count, v => new Set(v).size > 6); if (!to) return [];
+    const [a, old] = to, v = old.slice(), field = rnd(size), effect = rnd(3), move = 1 + rnd([8, 48, 255][level]);
+    for (let i = 0; i < count; i++) {
+      if (effect === 0) v[i * size + field] = old[i * size + field] + move & 255;      // todos corridos
+      if (effect === 1) v[i * size + field] = old[(count - 1 - i) * size + field];     // intercambiados
+      if (effect === 2) v[i * size + field] = old[i * size + field] + i * move & 255;  // en abanico
+    }
+    return [fxUnit(a, v, o, 120)];
+  }
+  const mameMap = s => {
+    const [a, b] = domain(s);
+    return text(s, a, 8) === "MAMESAVE" && b - a > 512 ? [{id: "DATA", a: a + 24, n: b - a - 24}] : null; // sin tocar la cabecera
+  };
   const mode = (label, apply) => ({label, apply});
   // chrLive: la NES guarda los gráficos de muchos juegos en el cartucho, fuera del savestate; el launcher los cambia en la memoria del emulador
   const CONSOLES = {
+    neofx: {core: "arcade", name: "Neo Geo Engine", info: "Estilo Neo Geo: sprites en piezas, estirados y descolocados, paletas, marcador y números.", modes: {
+      tiles: mode("Sprites y fondos (piezas)", neoTiles), zoom: mode("Estirar y encoger", neoZoom), positions: mode("Posiciones y uniones", neoPositions),
+      palettes: mode("Colores", palettes(["PALRAM"], "le", 0xFFFF)), text: mode("Marcador y textos", neoText),
+      numbers: mode("Números y valores", numbers([["68KRAM", 0, 0x1000]], 2))}},
+    mamefx: {core: "mame", name: "MAME Engine", map: mameMap, info: "Para juegos de MAME: pantalla, colores, objetos y números. Reconoce las zonas por sus datos, así que el resultado cambia mucho de un juego a otro.", modes: {
+      screen: mode("Pantalla (mapas y gráficos)", mameScreen), colors: mode("Colores", mameColors), objects: mode("Objetos y posiciones", mameObjects),
+      numbers: mode("Números y valores", numbers([["DATA", 0, 0]], 1))}},
     dsfx: {core: "desmume2015", name: "DS Engine", info: "Estilo DS: gráficos y texturas, colores, sprites y números de las dos pantallas.", modes: {
       tiles: mode("Gráficos y texturas", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["PALRAM"], "le", 0x7FFF)),
       sprites: mode("Sprites", spritesIn("OAM", 8, [1, 3, 4, 5], [0, 2])), numbers: mode("Números y valores", numbers([["MAINRAM", 0, 0], ["DTCM", 0, 0x1000]], 4))}},
@@ -684,8 +816,9 @@ const RTC = (() => {
       audio: mode("Audio", psxAudio)}}
   };
   function consoleFx(s, o) {
-    const engine = CONSOLES[o.engine], map = memoryMap(s, engine.core);
-    if (!map) throw new Error("La " + engine.name + " solo funciona con su consola");
+    const engine = CONSOLES[o.engine], map = engine.map ? engine.map(s) : memoryMap(s, engine.core);
+    if (!map) throw new Error(o.engine === "neofx" ? "No reconozco la memoria de Neo Geo: esta engine solo sirve con juegos de Neo Geo, ya en marcha"
+      : "La " + engine.name + " solo funciona con su consola");
     const level = STRENGTH[o.fxStrength] ?? 1, all = !engine.modes[o.fxMode];
     const list = all ? Object.values(engine.modes) : [engine.modes[o.fxMode]], layer = [];
     // en TODO cada tipo recibe la intensidad completa

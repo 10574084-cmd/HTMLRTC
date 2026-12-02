@@ -390,7 +390,7 @@ function findDomains(recovering) {
   const attempt = () => {
     let map = null, failed = null;
     try { map = RTC.memoryMap(gm().getState(), sys[1]); } catch (e) { console.warn(e); failed = e; }
-    if (!map && ++tries < 5 && (failed || !["mame", "arcade"].includes(sys[1]))) return memSearch = setTimeout(attempt, 1500);
+    if (!map && ++tries < 5 && (failed || sys[1] !== "mame")) return memSearch = setTimeout(attempt, 1500);
     showDomains(map, recovering);
     if (failed) status(explain(failed));
   };
@@ -504,6 +504,8 @@ function startGame(recovering) {
   Object.assign(window, {EJS_player:"#game", EJS_core:sys[1], EJS_gameUrl:picked, EJS_startOnLoaded: recovering,
     EJS_gameName:picked.name.replace(/\.[^.]+$/, ""), EJS_language:"es-ES", EJS_disableAutoLang:false,
     EJS_biosUrl: bios || "",
+    // En arcade la BIOS (neogeo.zip) tiene que quedarse comprimida: el núcleo la busca como .zip
+    EJS_dontExtractBIOS: ["mame", "arcade"].includes(sys[1]) && /\.zip$/i.test(bios?.name || ""),
     // MAME busca el CHD en una carpeta con el mismo nombre que el .zip del juego
     EJS_externalFiles: chd ? {["/" + picked.name.replace(/\.zip$/i, "") + "/" + chd.name]: chd} : {},
     EJS_onGameStart: () => {

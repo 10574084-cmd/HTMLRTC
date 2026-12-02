@@ -72,3 +72,10 @@ El núcleo MAME 2003-Plus incluido (EmulatorJS 4.2.3, julio de 2025) lee CHD has
 ## Nintendo DS
 
 Usa el núcleo DeSmuME 2015, que no pide BIOS. Memory Domains: VRAM, PALRAM, OAM, MAINRAM, DTCM, ITCM, WRAM compartida y RAM del ARM7. La VRAM y la MAINRAM se comprobaron con una ROM de prueba propia; no se ha probado con juegos comerciales.
+
+## Neo Geo y MAME
+
+- **Neo Geo Engine** (solo con Neo Geo): sprites en piezas, estirar y encoger, posiciones y uniones, colores, marcador y números. Memory Domains: SPRMAP, FIXMAP, ZOOM, POSY, POSX, PALRAM, 68KRAM, Z80RAM.
+- **MAME Engine** (solo con MAME): pantalla, colores, objetos y números. El savestate de MAME no trae nombres de zonas, así que las reconoce por sus datos y el resultado varía mucho según el juego.
+- La BIOS `neogeo.zip` ahora se pasa sin descomprimir, porque el núcleo la busca como zip.
+- Probado con juegos y BIOS de prueba hechos a mano, no con juegos comerciales.
