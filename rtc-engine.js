@@ -689,7 +689,7 @@ const RTC = (() => {
   };
   // Neo Geo: cada casilla de un sprite son 2 palabras (número de dibujo y atributos: paleta y volteo)
   function neoTiles(s, map, o, level) {
-    const d = area(map, "SPRMAP"), count = [4, 16, 64][level];
+    const d = area(map, "SPRMAP"), count = [12, 48, 160][level];
     const to = d && busy(s, d.a, d.n, count * 4, 4); if (!to) return [];
     const [a, old] = to, effect = rnd(5), delta = 1 + rnd([4, 32, 512][level]);
     const from = busy(s, d.a, d.n, count * 4, 4) || to;
@@ -704,6 +704,23 @@ const RTC = (() => {
       out.push(...toWords([tile, attr]));
     }
     return [fxUnit(a, out, o, 90)];
+  }
+  // Neo Geo: cambia las paletas que de verdad usan los sprites y la capa fija (cada una son 16 colores de 16 bits)
+  function neoPalettes(s, map, o, level) {
+    const pal = area(map, "PALRAM"), spr = area(map, "SPRMAP"), fix = area(map, "FIXMAP"); if (!pal) return [];
+    const used = new Set();
+    for (let i = 0; i < 400; i++) {
+      if (spr) used.add(s[spr.a + rnd(Math.floor(spr.n / 4)) * 4 + 3]);
+      if (fix) used.add(s[fix.a + rnd(Math.floor(fix.n / 2)) * 2 + 1] >> 4);
+    }
+    const list = [...used].filter(p => p < pal.n / 32 / 2 * 2 && new Set(bytes(s, pal.a + p * 32, 32)).size > 2); if (!list.length) return [];
+    const out = [], count = [1, 3, 8][level], effect = rnd(3);
+    for (let n = 0; n < count; n++) {
+      const at = pal.a + pick(list) * 32, c = Array.from({length: 15}, (_, i) => word(s, at + 2 + i * 2));
+      const v = effect === 0 ? c.map(() => rnd(0x10000)) : effect === 1 ? c.map(w => w ^ 0x0FFF) : c.slice(1).concat(c[0]);
+      out.push(fxUnit(at + 2, toWords(v), o, 240));
+    }
+    return out;
   }
   // Neo Geo: el chip encoge cada sprite por separado (ancho en 4 bits, alto en 8)
   function neoZoom(s, map, o, level) {
@@ -784,8 +801,8 @@ const RTC = (() => {
   const CONSOLES = {
     neofx: {core: "arcade", name: "Neo Geo Engine", info: "Estilo Neo Geo: sprites en piezas, estirados y descolocados, paletas, marcador y números.", modes: {
       tiles: mode("Sprites y fondos (piezas)", neoTiles), zoom: mode("Estirar y encoger", neoZoom), positions: mode("Posiciones y uniones", neoPositions),
-      palettes: mode("Colores", palettes(["PALRAM"], "le", 0xFFFF)), text: mode("Marcador y textos", neoText),
-      numbers: mode("Números y valores", numbers([["68KRAM", 0, 0x1000]], 2))}},
+      palettes: mode("Colores", neoPalettes), text: mode("Marcador y textos", neoText),
+      numbers: mode("Números y valores (RAM del juego)", numbers([["68KRAM", 0, 0x1000]], 2))}},
     mamefx: {core: "mame", name: "MAME Engine", map: mameMap, info: "Para juegos de MAME: pantalla, colores, objetos y números. Reconoce las zonas por sus datos, así que el resultado cambia mucho de un juego a otro.", modes: {
       screen: mode("Pantalla (mapas y gráficos)", mameScreen), colors: mode("Colores", mameColors), objects: mode("Objetos y posiciones", mameObjects),
       numbers: mode("Números y valores", numbers([["DATA", 0, 0]], 1))}},
