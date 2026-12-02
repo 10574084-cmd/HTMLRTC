@@ -109,21 +109,29 @@ const RTC = (() => {
     // FinalBurn Neo, solo Neo Geo: RAM 68000, RAM Z80, dos bancos de paleta y VRAM van seguidos. Delante hay variables
     // del sonido (1596 bytes en este núcleo) y, según la BIOS, la memory card (128 KB) y la NVRAM (64 KB)
     arcade(s, m, len) {
-      let best = null;
-      for (const extra of [0x30000, 0x20000, 0x10000, 0]) {
-        const ram = m + 1596 + extra, v = ram + 0x10000 + 0x800 + 0x4000;
-        if (v + 0x20000 > m + len) continue;
-        // La VRAM se reconoce por el zoom (usa 12 bits) y la posición X (los 7 bits bajos no se usan)
-        let zoom = 0, x = 0, used = 0;
-        for (let i = 0; i < 381 * 2; i += 2) {
-          if (s[v + 0x10001 + i] <= 0x0F) zoom++;
-          if (!(s[v + 0x10800 + i] & 0x7F)) x++;
-          if (s[v + 0x10000 + i] || s[v + 0x10400 + i] || s[v + 0x10801 + i]) used++;
+      // La VRAM se reconoce por el zoom (usa 12 bits) y la posición X (los 7 bits bajos no se usan)
+      const score = ram => {
+        const v = ram + 0x10000 + 0x800 + 0x4000; let zNon = 0, zOk = 0, xNon = 0, xOk = 0, y = 0;
+        if (v + 0x20000 > m + len) return null;
+        for (let i = 2; i < 381 * 2; i += 2) {
+          const zw = s[v + 0x10000 + i] | s[v + 0x10001 + i], xw = s[v + 0x10800 + i] | s[v + 0x10801 + i];
+          if (zw) { zNon++; if (s[v + 0x10001 + i] <= 0x0F) zOk++; }
+          if (xw) { xNon++; if (!(s[v + 0x10800 + i] & 0x7F)) xOk++; }
+          if (s[v + 0x10400 + i] | s[v + 0x10401 + i]) y++;
         }
-        if (zoom >= 373 && x >= 343 && used >= 8 && (!best || used > best.used)) best = {ram, v, used};
-      }
+        // En un juego los sprites usados tienen zoom y posición válidos; la basura o los ceros no lo cumplen
+        // Las casillas 382 a 511 de cada tabla no se usan y están en cero: eso fija el punto exacto
+        let tail = 0;
+        for (let i = 382 * 2; i < 512 * 2; i += 2) for (const base of [0x10000, 0x10400, 0x10800]) if (!(s[v + base + i] | s[v + base + i + 1])) tail++;
+        return zNon >= 8 && zOk >= zNon * 0.92 && xNon >= 4 && xOk >= xNon * 0.92 && y >= 4 ? {sc: zOk + xOk + y + tail * 8, tail} : null;
+      };
+      let best = null;
+      const tryAt = ram => { const r = score(ram); if (r && (!best || r.sc > best.sc)) best = {ram, sc: r.sc, tail: r.tail}; };
+      for (const extra of [0x30000, 0x20000, 0x10000, 0]) tryAt(m + 1596 + extra);
+      // Con otras BIOS o juegos las variables de delante cambian de tamaño: si ninguna posición habitual vale, se busca por todo el principio
+      if (!best) for (let p = m + 512; p < m + 0x50000 && p + 0x24800 < m + len; p += 2) tryAt(p);
       if (!best) return null;
-      const {ram, v} = best;
+      const {ram} = best, v = ram + 0x10000 + 0x800 + 0x4000;
       return [D("SPRMAP", "SPRMAP · piezas de sprites y fondos", v, 0xE000, "main"), D("FIXMAP", "FIXMAP · textos y marcador", v + 0xE000, 0xA00, ""),
         D("ZOOM", "ZOOM · tamaño de los sprites", v + 0x10000, 0x400, ""), D("POSY", "POSY · altura y unión de sprites", v + 0x10400, 0x400, ""),
         D("POSX", "POSX · posición horizontal", v + 0x10800, 0x400, ""), D("PALRAM", "PALRAM · paletas", ram + 0x10800, 0x4000, "bus"),
