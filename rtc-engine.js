@@ -644,6 +644,80 @@ const RTC = (() => {
     }
     return out;
   }
+  // PS1: modelos 3D. Los vértices de la GTE son SVECTOR: x, y, z de 16 bits y un relleno en 0 (8 bytes). Se buscan tiras seguidas
+  const i16 = (s, p) => (s[p] | s[p+1] << 8) << 16 >> 16;
+  function psxModels(s, d) {
+    const out = [], end = d.n - 8, ok = k => {
+      const p = d.a + k; if (s[p+6] || s[p+7]) return false;
+      const x = i16(s, p), y = i16(s, p+2), z = i16(s, p+4);
+      return (x || y || z) && Math.abs(x) <= 9000 && Math.abs(y) <= 9000 && Math.abs(z) <= 9000;
+    };
+    for (const phase of [0, 4]) {
+      let start = -1;
+      for (let k = 0x10000 + phase; k <= end + 8; k += 8) {
+        if (k <= end && ok(k)) { if (start < 0) start = k; continue; }
+        if (start >= 0) {
+          const count = (k - start) / 8;
+          if (count >= 6 && count <= 6000) {
+            const points = Array.from({length: count}, (_, i) => [0, 2, 4].map(j => i16(s, d.a + start + i * 8 + j)));
+            const spread = [0, 1, 2].map(j => Math.max(...points.map(p => p[j])) - Math.min(...points.map(p => p[j])));
+            if (Math.max(...spread) >= 24 && spread.filter(v => v > 0).length >= 2 && new Set(points.slice(0, 64).map(String)).size >= 4) out.push({k: start, points});
+          }
+          start = -1;
+        }
+      }
+    }
+    return out;
+  }
+  function psxStretch(s, map, o, level) {
+    const d = area(map, "MAINRAM"); if (!d) return [];
+    const models = psxModels(s, d); if (!models.length) return [];
+    let roll = rnd(models.reduce((n, m) => n + m.points.length, 0)), model = models[0];
+    for (const m of models) { model = m; if ((roll -= m.points.length) < 0) break; }
+    const first = Math.max(0, rnd(model.points.length) - 16), points = model.points.slice(first, first + 32);
+    const axes = [0, 1, 2], mean = axes.map(j => points.reduce((n, p) => n + p[j], 0) / points.length);
+    const extent = Math.max(24, ...axes.map(j => Math.max(...points.map(p => p[j])) - Math.min(...points.map(p => p[j]))));
+    const tip = pick(points), dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+    const part = points.map(p => dist(p, tip) <= extent * [0.2, 0.3, 0.45][level]);
+    let dir = axes.map(j => tip[j] - mean[j]), size = Math.hypot(...dir);
+    if (size < 1) { const j = rnd(3); dir = axes.map(i => +(i === j)); size = 1; }
+    const push = extent * [between(0.4, 0.9), between(1, 2.2), between(2.5, 6)][level];
+    const shift = dir.map(v => Math.round(v / size * push)), out = [];
+    points.forEach((p, i) => {
+      if (!part[i]) return;
+      for (const j of axes) {
+        if (!shift[j]) continue;
+        const v = Math.max(-32768, Math.min(32767, p[j] + shift[j])) & 0xFFFF;
+        out.push(fxUnit(d.a + model.k + (first + i) * 8 + j * 2, [v & 255, v >> 8], o));
+      }
+    });
+    return out;
+  }
+  // PS1: matrices de rotación/escala de la GTE (3 x 3 de 16 bits, 4096 = 1.0). Tres filas del mismo tamaño y perpendiculares
+  function psxMatrices(s, d) {
+    const out = [];
+    for (let k = 0x10000; k + 18 <= d.n; k += 4) {
+      const m = Array.from({length: 9}, (_, i) => i16(s, d.a + k + i * 2));
+      const row = r => m.slice(r * 3, r * 3 + 3), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+      const r0 = row(0), r1 = row(1), r2 = row(2), n = dot(r0, r0);
+      if (n < 0x400 * 0x400 || n > 0x2000 * 0x2000) continue;
+      if (Math.abs(dot(r1, r1) - n) > n * 0.06 || Math.abs(dot(r2, r2) - n) > n * 0.06) continue;
+      if (Math.abs(dot(r0, r1)) > n * 0.05 || Math.abs(dot(r0, r2)) > n * 0.05 || Math.abs(dot(r1, r2)) > n * 0.05) continue;
+      out.push({k, m});
+    }
+    return out;
+  }
+  function psxScales(s, map, o, level) {
+    const d = area(map, "MAINRAM"); if (!d) return [];
+    const list = psxMatrices(s, d); if (!list.length) return [];
+    const t = pick(list), axis = rnd(3), both = Math.random() < 0.25, out = [];
+    const grow = between(...[[1.3, 1.8], [1.8, 3], [3, 6]][level]), factor = Math.random() < 0.65 ? grow : 1 / grow;
+    for (const r of both ? [axis, (axis + 1) % 3] : [axis]) for (let c = 0; c < 3; c++) {
+      const v = Math.max(-32768, Math.min(32767, Math.round(t.m[r * 3 + c] * factor))) & 0xFFFF;
+      out.push(fxUnit(d.a + t.k + (r * 3 + c) * 2, [v & 255, v >> 8], o));
+    }
+    return out;
+  }
   // Audio. PS1: bloques ADPCM de 16 bytes; solo se tocan los 14 de sonido, no la cabecera
   function psxAudio(s, map, o, level) {
     const d = area(map, "SPURAM"); if (!d) return [];
@@ -836,8 +910,8 @@ const RTC = (() => {
       tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["CRAM"], "le", 0x1FF)),
       sprites: mode("Sprites", mdSprites), scroll: mode("Pantalla que se tuerce (scroll)", mdScroll),
       numbers: mode("Números y valores", numbers([["68KRAM", 0, 0x400]], 2))}},
-    psxfx: {core: "psx", name: "PS1 Engine", info: "Estilo PS1: texturas y pantalla en la VRAM, sonido y números.", modes: {
-      tiles: mode("Texturas e imágenes", psxTextures), numbers: mode("Números y valores", numbers([["MAINRAM", 0x10000, 0]], 4)),
+    psxfx: {core: "psx", name: "PS1 Engine", info: "Estilo PS1: texturas, modelos 3D que se estiran, escalas, sonido y números.", modes: {
+      tiles: mode("Texturas e imágenes", psxTextures), models: mode("Modelos 3D (estirar)", psxStretch), scales: mode("Escalas (agrandar / aplastar)", psxScales), numbers: mode("Números y valores", numbers([["MAINRAM", 0x10000, 0]], 4)),
       audio: mode("Audio", psxAudio)}}
   };
   function consoleFx(s, o) {

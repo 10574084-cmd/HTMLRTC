@@ -57,8 +57,10 @@ Son propias (no son de RTCV). En el selector solo aparece la de la consola que e
 | Game Boy | Tiles, fondos y textos, tonos y colores, sprites, números, onda de audio |
 | GBA | Gráficos y fondos, colores, sprites, números |
 | Genesis | Gráficos y fondos, colores, sprites, scroll, números |
-| PS1 | Texturas e imágenes, números, audio |
+| PS1 | Texturas e imágenes, **modelos 3D que se estiran** (como N64), **escalas** (agrandar/aplastar), números, audio |
 | Nintendo DS | Gráficos y texturas, colores, sprites, números |
+
+La PS1 Engine busca vértices de la GTE (SVECTOR de 16 bits con relleno en 0) y matrices 3x3 en la RAM principal. Se probó con una demo casera que dibuja un cubo con la GTE (estirar y escalar se ven en pantalla); con juegos reales depende de que el juego deje esos datos en RAM tal cual, así que algunos no responderán. También acepta homebrew `.exe`. Otras consolas 3D (Saturn, 3DO, DS, Jaguar) todavía no tienen estirado.
 
 En NES, los cambios de CHR-ROM no se deshacen con Deshacer ni se guardan en el Glitch Harvester: se usa **Restaurar gráficos originales**.
 MAME y Neo Geo no tienen engine propia.
