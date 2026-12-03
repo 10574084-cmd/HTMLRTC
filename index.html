@@ -216,7 +216,30 @@ const SYS = [
  ["PlayStation 1","psx",".chd .pbp .bin .iso .zip","Conviene usar .chd o .pbp (un solo archivo). La BIOS es opcional, pero algunos juegos la necesitan.","BIOS de PS1 (opcional)"],
  ["MAME","mame",".zip","Usa romsets compatibles con MAME 2003-Plus y no cambies el nombre del .zip. No todos los juegos funcionan."],
  ["Neo Geo","arcade",".zip","Usa romsets compatibles con FinalBurn Neo sin renombrarlos. Normalmente necesitas neogeo.zip como BIOS.","BIOS: neogeo.zip"],
- ["Nintendo DS","desmume2015",".nds .zip","Es pesado, sobre todo en celulares. Toca o haz clic en la pantalla de abajo para usar la pantalla táctil."]
+ ["Nintendo DS","desmume2015",".nds .zip","Es pesado, sobre todo en celulares. Toca o haz clic en la pantalla de abajo para usar la pantalla táctil."],
+ ["Sega Master System","segaMS",".sms .zip"],
+ ["Sega Game Gear","segaGG",".gg .zip"],
+ ["Sega CD","segaCD",".chd .cue .bin .iso .zip","Necesita la BIOS de Sega CD de tu región.","BIOS de Sega CD"],
+ ["Sega 32X","sega32x",".32x .zip"],
+ ["Sega Saturn","segaSaturn",".chd .cue .bin .iso .zip","Es pesado. Funciona mejor con la BIOS de Saturn.","BIOS de Saturn"],
+ ["Atari 2600","atari2600",".a26 .bin .zip"],
+ ["Atari 5200","atari5200",".a52 .bin .zip","Necesita la BIOS de Atari 5200.","BIOS de Atari 5200"],
+ ["Atari 7800","atari7800",".a78 .bin .zip"],
+ ["Atari Lynx","lynx",".lnx .zip","La BIOS es opcional.","BIOS de Lynx"],
+ ["Atari Jaguar","jaguar",".j64 .jag .rom .zip","Este núcleo puede no permitir savestates; entonces no se podrá corromper."],
+ ["PC Engine / TurboGrafx","pce",".pce .cue .chd .zip","Los juegos en CD necesitan la BIOS de PC Engine CD.","BIOS de PC Engine CD"],
+ ["PC-FX","pcfx",".cue .chd .bin .iso","Necesita la BIOS de PC-FX.","BIOS de PC-FX"],
+ ["WonderSwan","ws",".ws .wsc .zip"],
+ ["Neo Geo Pocket","ngp",".ngp .ngc .zip"],
+ ["Virtual Boy","vb",".vb .vboy .zip"],
+ ["3DO","3do",".iso .cue .bin .chd","Necesita la BIOS del 3DO.","BIOS de 3DO"],
+ ["ColecoVision","coleco",".col .rom .bin .zip","Necesita la BIOS de ColecoVision.","BIOS de ColecoVision"],
+ ["Commodore Amiga","amiga",".adf .zip .lha .ipf","Algunos juegos piden la BIOS (Kickstart).","BIOS Kickstart"],
+ ["Commodore 64","c64",".d64 .t64 .prg .crt .tap .zip"],
+ ["Commodore 128","c128",".d64 .t64 .prg .crt .tap .zip"],
+ ["Commodore VIC-20","vic20",".d64 .t64 .prg .crt .tap .zip"],
+ ["Commodore PET","pet",".d64 .t64 .prg .tap .zip"],
+ ["Commodore Plus/4","plus4",".d64 .t64 .prg .crt .tap .zip"]
 ];
 const NAMES = {nightmare:"Nightmare Engine",hellgenie:"Hellgenie Engine",distortion:"Distortion Engine",freeze:"Freeze Engine",pipe:"Pipe Engine",vector:"Vector Engine",cluster:"Cluster Engine",custom:"Custom Engine",n64gfx:"N64 Engine"};
 Object.entries(RTC.CONSOLES).forEach(([id, e]) => NAMES[id] = e.name);

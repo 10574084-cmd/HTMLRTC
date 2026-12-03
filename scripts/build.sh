@@ -19,7 +19,10 @@ cp -r "$TMP/main/package/data/." "$OUT/data/"
 
 for core in fceumm nestopia snes9x gambatte mgba genesis_plus_gx picodrive \
             mupen64plus_next parallel_n64 pcsx_rearmed mednafen_psx_hw \
-            mame2003_plus mame2003 fbneo desmume2015; do
+            mame2003_plus mame2003 fbneo desmume2015 \
+            smsplus stella2014 a5200 prosystem handy virtualjaguar mednafen_pce mednafen_pcfx \
+            mednafen_wswan mednafen_ngp beetle_vb opera yabause gearcoleco puae \
+            vice_x64sc vice_x128 vice_xpet vice_xplus4 vice_xvic; do
   fetch "@emulatorjs/core-$core" "$TMP/$core"
   cp "$TMP/$core/package/"*.data "$OUT/data/cores/"
   cp "$TMP/$core/package/reports/"*.json "$OUT/data/cores/reports/"

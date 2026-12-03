@@ -79,3 +79,11 @@ Usa el núcleo DeSmuME 2015, que no pide BIOS. Memory Domains: VRAM, PALRAM, OAM
 - **MAME Engine** (solo con MAME): pantalla, colores, objetos y números. El savestate de MAME no trae nombres de zonas, así que las reconoce por sus datos y el resultado varía mucho según el juego.
 - La BIOS `neogeo.zip` ahora se pasa sin descomprimir, porque el núcleo la busca como zip.
 - Probado con juegos y BIOS de prueba hechos a mano, no con juegos comerciales.
+
+## Más consolas
+
+Se añadieron las demás consolas de EmulatorJS 4.2.3: Master System, Game Gear, Sega CD, 32X, Saturn, Atari 2600/5200/7800/Lynx/Jaguar, PC Engine, PC-FX, WonderSwan, Neo Geo Pocket, Virtual Boy, 3DO, ColecoVision, Amiga y la familia Commodore (64, 128, VIC-20, PET, Plus/4).
+
+- Para estas consolas valen las engines generales y los Memory Domains en porcentajes; no tienen engine propia.
+- Probado solo que cada núcleo se descarga y arranca con un archivo de prueba, no con juegos reales. Algunos núcleos pueden no entregar savestates y entonces no se podrán corromper.
+- **PSP y DOS no están**: necesitan hilos del navegador (cabeceras especiales) que GitHub Pages no permite.
