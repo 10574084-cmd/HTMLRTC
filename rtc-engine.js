@@ -80,6 +80,14 @@ const RTC = (() => {
         D("VRAM", "VRAM · gráficos y mapas", m + 74789, 0x10000), D("CRAM", "CRAM · paletas", m + 140325, 0x80),
         D("VSRAM", "VSRAM · scroll vertical", m + 140453, 0x80), D("SAT", "SAT · caché de sprites", m + 73765, 0x400)];
     },
+    segaMS(s, m, len) { // SMS Plus: VRAM (16 KB), paleta (32 bytes), variables del VDP y la RAM de 8 KB, en ese orden
+      if (len < 16533 + 0x2000 || len > 400000) return null;
+      return [D("RAM", "RAM · RAM principal", m + 16533, 0x2000, "main"), D("VRAM", "VRAM · gráficos y mapas", m, 0x4000, "bus"), D("CRAM", "CRAM · paleta", m + 0x4000, 0x20, "bus")];
+    },
+    segaGG(s, m, len) { // Genesis Plus GX en modo Game Gear
+      if (text(s, m, 10) !== "GENPLUS-GX" || len < 74784 + 0x40) return null;
+      return [D("RAM", "RAM · RAM principal", m + 16, 0x2000, "main"), D("VRAM", "VRAM · gráficos y mapas", m + 9248, 0x4000, "bus"), D("CRAM", "CRAM · paleta (12 bits)", m + 74784, 0x40, "bus")];
+    },
     psx(s, m, len) { // PCSX ReARMed
       const ram = m + 36901, hw = ram + 0x280000, gpu = hw + 0x10000 + 792, vram = gpu + 1032, spu = vram + 0x100000 + 4;
       if (text(s, m, 8) !== "STv4 PCS" || spu + 528 + 0x80000 > m + len || le32(s, gpu) !== 1 || text(s, spu, 5) !== "PBOSS") return null;
@@ -906,6 +914,12 @@ const RTC = (() => {
     gbafx: {core: "gba", name: "GBA Engine", info: "Estilo GBA: gráficos, paletas, sprites y números.", modes: {
       tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["PALRAM"], "le", 0x7FFF)),
       sprites: mode("Sprites", spritesIn("OAM", 8, [1, 3, 4, 5], [0, 2])), numbers: mode("Números y valores", numbers([["EWRAM", 0, 0], ["IWRAM", 0, 0x400]], 2))}},
+    smsfx: {core: "segaMS", name: "Master System Engine", info: "Estilo Master System: gráficos, colores y números.", modes: {
+      tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["CRAM"], "nes", 63)),
+      numbers: mode("Números y valores", numbers([["RAM", 0, 0], ["RAM", 0x100, 0]], 1))}},
+    ggfx: {core: "segaGG", name: "Game Gear Engine", info: "Estilo Game Gear: gráficos, colores de 12 bits y números.", modes: {
+      tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["CRAM"], "le", 0x0FFF)),
+      numbers: mode("Números y valores", numbers([["RAM", 0, 0], ["RAM", 0x100, 0]], 1))}},
     mdfx: {core: "segaMD", name: "Genesis Engine", info: "Estilo Genesis: tiles, colores, sprites, scroll y números.", modes: {
       tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["CRAM"], "le", 0x1FF)),
       sprites: mode("Sprites", mdSprites), scroll: mode("Pantalla que se tuerce (scroll)", mdScroll),
