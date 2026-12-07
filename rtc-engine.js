@@ -80,6 +80,30 @@ const RTC = (() => {
         D("VRAM", "VRAM · gráficos y mapas", m + 74789, 0x10000), D("CRAM", "CRAM · paletas", m + 140325, 0x80),
         D("VSRAM", "VSRAM · scroll vertical", m + 140453, 0x80), D("SAT", "SAT · caché de sprites", m + 73765, 0x400)];
     },
+    // Núcleos de Mednafen (PC Engine, WonderSwan, Neo Geo Pocket, Virtual Boy): "MDFNSVST" y secciones [nombre de 32][tamaño de 4] con
+    // variables [largo del nombre][nombre][tamaño de 4][datos]. Se localizan por su nombre
+    pce(s, m, len) {
+      const f = mednafen(s, m, len); if (!f["BaseRAM"] || !f["VRAM"]) return null;
+      return [D("RAM", "RAM · RAM principal (8 KB)", ...f["BaseRAM"], "main"), D("VRAM", "VRAM · gráficos y mapas", ...f["VRAM"], "bus"),
+        f["color_table"] && D("PALRAM", "PALRAM · paletas", ...f["color_table"], "bus"), f["SAT"] && D("SAT", "SAT · sprites", ...f["SAT"], "bus")].filter(Boolean);
+    },
+    ws(s, m, len) {
+      const f = mednafen(s, m, len), r = f["RAM"]; if (!r || r[1] !== 0x10000) return null;
+      return [D("RAM", "RAM · RAM principal, gráficos y mapas", ...r, "main"), D("TILES", "TILES · gráficos de 2 colores (mono)", r[0] + 0x2000, 0x2000, "bus"),
+        D("TILES2", "TILES2 · gráficos de color", r[0] + 0x4000, 0xC000, "bus"), D("PALRAM", "PALRAM · paletas de color", r[0] + 0xFE00, 0x200, "bus"),
+        f["SpriteTable"] && D("SPR", "SPR · tabla de sprites", ...f["SpriteTable"], "bus")].filter(Boolean);
+    },
+    ngp(s, m, len) {
+      const f = mednafen(s, m, len); if (!f["CPUExRAM"] || !f["CharacterRAM"]) return null;
+      return [D("RAM", "RAM · RAM principal", ...f["CPUExRAM"], "main"), D("CHR", "CHR · gráficos (tiles)", ...f["CharacterRAM"], "bus"),
+        f["ScrollVRAM"] && D("SCROLL", "SCROLL · mapas de fondo", ...f["ScrollVRAM"], "bus"), f["SpriteVRAM"] && D("SPR", "SPR · sprites", ...f["SpriteVRAM"], "bus"),
+        f["ColorPaletteRAM"] && D("PALRAM", "PALRAM · paletas", ...f["ColorPaletteRAM"], "bus")].filter(Boolean);
+    },
+    vb(s, m, len) {
+      const f = mednafen(s, m, len); if (!f["WRAM"] || !f["CHR_RAM"]) return null;
+      return [D("WRAM", "WRAM · RAM principal", ...f["WRAM"], "main"), D("CHR", "CHR · gráficos (tiles)", ...f["CHR_RAM"], "bus"),
+        f["DRAM"] && D("DRAM", "DRAM · mapas y objetos", ...f["DRAM"], "bus")].filter(Boolean);
+    },
     segaMS(s, m, len) { // SMS Plus: VRAM (16 KB), paleta (32 bytes), variables del VDP y la RAM de 8 KB, en ese orden
       if (len < 16533 + 0x2000 || len > 400000) return null;
       return [D("RAM", "RAM · RAM principal", m + 16533, 0x2000, "main"), D("VRAM", "VRAM · gráficos y mapas", m, 0x4000, "bus"), D("CRAM", "CRAM · paleta", m + 0x4000, 0x20, "bus")];
@@ -152,6 +176,22 @@ const RTC = (() => {
         D("DMEM", "RSP DMEM · datos del RSP", sp, 0x1000, "bus"), D("IMEM", "RSP IMEM · código del RSP", sp + 0x1000, 0x1000, "bus")];
     }
   };
+  // Variables con nombre de un savestate de Mednafen -> {nombre: [dirección, tamaño]}
+  function mednafen(s, m, len) {
+    const found = {};
+    if (text(s, m, 8) !== "MDFNSVST") return found;
+    for (let p = m + 32; p + 36 <= m + len;) {
+      const end = p + 36 + le32(s, p + 32);
+      if (end > m + len) break;
+      for (let q = p + 36; q < end;) {
+        const l = s[q], n = le32(s, q + 1 + l);
+        if (q + 5 + l + n > end) break;
+        found[text(s, q + 1, l)] = [q + 5 + l, n]; q += 5 + l + n;
+      }
+      p = end;
+    }
+    return found;
+  }
   // null si ese núcleo no tiene mapa o el savestate no tiene el formato esperado
   function memoryMap(s, core) {
     if (!MAPS[core]) return null;
@@ -920,6 +960,20 @@ const RTC = (() => {
     ggfx: {core: "segaGG", name: "Game Gear Engine", info: "Estilo Game Gear: gráficos, colores de 12 bits y números.", modes: {
       tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["CRAM"], "le", 0x0FFF)),
       numbers: mode("Números y valores", numbers([["RAM", 0, 0], ["RAM", 0x100, 0]], 1))}},
+    pcefx: {core: "pce", name: "PC Engine Engine", info: "Estilo PC Engine: gráficos, colores, sprites y números.", modes: {
+      tiles: mode("Gráficos y fondos", stateTiles("VRAM", "snes")), palettes: mode("Colores", palettes(["PALRAM"], "le", 0x1FF)),
+      sprites: mode("Sprites", spritesIn("SAT", 8, [4, 6], [0, 2])), numbers: mode("Números y valores", numbers([["RAM", 0, 0]], 1))}},
+    wsfx: {core: "ws", name: "WonderSwan Engine", info: "Estilo WonderSwan: gráficos (mono y color), colores, sprites y números.", modes: {
+      tiles: mode("Gráficos mono", stateTiles("TILES", "gb")), tiles2: mode("Gráficos de color", stateTiles("TILES2", "packed")),
+      palettes: mode("Colores", palettes(["PALRAM"], "le", 0x0FFF)), sprites: mode("Sprites", spritesIn("SPR", 4, [0, 1], [2, 3])),
+      numbers: mode("Números y valores", numbers([["RAM", 0, 0]], 1))}},
+    ngpfx: {core: "ngp", name: "Neo Geo Pocket Engine", info: "Estilo Neo Geo Pocket: gráficos, mapas, colores, sprites y números.", modes: {
+      tiles: mode("Gráficos (tiles)", stateTiles("CHR", "gb")), maps: mode("Fondos y textos", tilemap("SCROLL", 0)),
+      palettes: mode("Colores", palettes(["PALRAM"], "le", 0x0FFF)), sprites: mode("Sprites", spritesIn("SPR", 4, [0, 1], [2, 3])),
+      numbers: mode("Números y valores", numbers([["RAM", 0, 0]], 1))}},
+    vbfx: {core: "vb", name: "Virtual Boy Engine", info: "Estilo Virtual Boy: gráficos, mapas y objetos, y números.", modes: {
+      tiles: mode("Gráficos (tiles)", stateTiles("CHR", "gb")), maps: mode("Mapas y objetos", stateTiles("DRAM", "packed")),
+      numbers: mode("Números y valores", numbers([["WRAM", 0, 0]], 2))}},
     mdfx: {core: "segaMD", name: "Genesis Engine", info: "Estilo Genesis: tiles, colores, sprites, scroll y números.", modes: {
       tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["CRAM"], "le", 0x1FF)),
       sprites: mode("Sprites", mdSprites), scroll: mode("Pantalla que se tuerce (scroll)", mdScroll),
