@@ -64,9 +64,14 @@ Son propias (no son de RTCV). En el selector solo aparece la de la consola que e
 | WonderSwan | Gráficos mono y color, colores, sprites, números |
 | Neo Geo Pocket | Gráficos, fondos, colores, sprites, números |
 | Virtual Boy | Gráficos, mapas y objetos, números |
+| Commodore 64 | Pantalla de texto, colores, gráficos y letras, números |
+| Commodore 128 | Pantalla de texto (40 columnas), números |
+| VIC-20 | Pantalla, colores, números |
+| Commodore PET | Pantalla de texto, números |
+| Commodore Plus/4 | Pantalla, colores, gráficos, números |
 | Nintendo DS | Gráficos y texturas, colores, sprites, números |
 
-La PS1 Engine busca vértices de la GTE (SVECTOR de 16 bits con relleno en 0) y matrices 3x3 en la RAM principal. Se probó con una demo casera que dibuja un cubo con la GTE (estirar y escalar se ven en pantalla); con juegos reales depende de que el juego deje esos datos en RAM tal cual, así que algunos no responderán. También acepta homebrew `.exe`. Otras consolas 3D (Saturn, 3DO, DS, Jaguar) todavía no tienen estirado. Master System y Game Gear se verificaron con una ROM casera que escribe patrones conocidos en RAM, VRAM y paleta; PC Engine, WonderSwan, Neo Geo Pocket y Virtual Boy leen las variables con nombre del savestate de Mednafen (comprobado con savestates reales de esos núcleos, pero no con juegos). El resto de consolas añadidas (Saturn, PC-FX, Atari, Amiga, Commodore, 3DO…) siguen con los dominios por porcentaje.
+La PS1 Engine busca vértices de la GTE (SVECTOR de 16 bits con relleno en 0) y matrices 3x3 en la RAM principal. Se probó con una demo casera que dibuja un cubo con la GTE (estirar y escalar se ven en pantalla); con juegos reales depende de que el juego deje esos datos en RAM tal cual, así que algunos no responderán. También acepta homebrew `.exe`. Otras consolas 3D (Saturn, 3DO, DS, Jaguar) todavía no tienen estirado. Master System y Game Gear se verificaron con una ROM casera que escribe patrones conocidos en RAM, VRAM y paleta; PC Engine, WonderSwan, Neo Geo Pocket y Virtual Boy leen las variables con nombre del savestate de Mednafen (comprobado con savestates reales de esos núcleos, pero no con juegos). Los Commodore (C64, C128, VIC-20, PET, Plus/4) leen los módulos del savestate de VICE; sus direcciones se comprobaron con programas caseros que escriben patrones en RAM, pantalla y color (el VIC-20 no se pudo recargar en el navegador, el núcleo se cuelga con cualquier estado). El resto de consolas añadidas (Saturn, PC-FX, Atari, Amiga, 3DO, ColecoVision, 32X…) siguen con los dominios por porcentaje.
 
 En NES, los cambios de CHR-ROM no se deshacen con Deshacer ni se guardan en el Glitch Harvester: se usa **Restaurar gráficos originales**.
 MAME y Neo Geo no tienen engine propia.

@@ -104,6 +104,35 @@ const RTC = (() => {
       return [D("WRAM", "WRAM · RAM principal", ...f["WRAM"], "main"), D("CHR", "CHR · gráficos (tiles)", ...f["CHR_RAM"], "bus"),
         f["DRAM"] && D("DRAM", "DRAM · mapas y objetos", ...f["DRAM"], "bus")].filter(Boolean);
     },
+    c64(s, m, len) {
+      const f = vice(s, m, len), mem = f["C64MEM"]; if (!mem || mem[1] < 65540) return null;
+      const ram = mem[0] + 4, color = viceColor(s, f["VIC-II"], 761);
+      return [D("RAM", "RAM · RAM principal (64 KB)", ram, 0x10000, "main"), D("SCREEN", "SCREEN · pantalla de texto", ram + 0x400, 1000, "bus"),
+        D("GFX", "GFX · zona típica de gráficos y letras ($2000 a $3FFF)", ram + 0x2000, 0x2000, "bus"), color && D("COLOR", "COLOR · colores de la pantalla", ...color, "bus")].filter(Boolean);
+    },
+    c128(s, m, len) {
+      const f = vice(s, m, len), mem = f["C128MEM"]; if (!mem || mem[1] < 11 + 0x20000) return null;
+      const ram = mem[0] + 11;
+      return [D("RAM", "RAM · banco 0 (64 KB)", ram, 0x10000, "main"), D("RAM1", "RAM1 · banco 1 (64 KB)", ram + 0x10000, 0x10000, "bus"),
+        D("SCREEN", "SCREEN · pantalla de texto de 40 columnas", ram + 0x400, 1000, "bus")];
+    },
+    vic20(s, m, len) {
+      const f = vice(s, m, len), mem = f["VIC20MEM"]; if (!mem || mem[1] < 4 + 1024 + 4096) return null;
+      const color = f["VIC-I"] && f["VIC-I"][1] >= 82 + 1024 ? [f["VIC-I"][0] + 82, 1024] : null, low = mem[0] + 4, ram = low + 1024;
+      return [D("RAM", "RAM · $1000 a $1FFF (programa, pantalla)", ram, 4096, "main"), D("RAM0", "RAM0 · $0000 a $03FF", low, 1024, "bus"),
+        D("SCREEN", "SCREEN · pantalla de texto", ram + 0xE00, 506, "bus"), color && D("COLOR", "COLOR · memoria de colores ($9400 a $97FF)", ...color, "bus")].filter(Boolean);
+    },
+    plus4(s, m, len) {
+      const f = vice(s, m, len), mem = f["PLUS4MEM"]; if (!mem || mem[1] < 4 + 0x10000) return null;
+      const ram = mem[0] + 4;
+      return [D("RAM", "RAM · RAM principal (64 KB)", ram, 0x10000, "main"), D("COLOR", "COLOR · colores de la pantalla", ram + 0x800, 1000, "bus"),
+        D("SCREEN", "SCREEN · pantalla de texto", ram + 0xC00, 1000, "bus"), D("GFX", "GFX · zona típica de gráficos y letras", ram + 0x2000, 0x2000, "bus")];
+    },
+    pet(s, m, len) {
+      const f = vice(s, m, len), mem = f["PETMEM"]; if (!mem || mem[1] < 5 + 0x8800) return null;
+      const ram = mem[0] + 5;
+      return [D("RAM", "RAM · RAM principal (32 KB)", ram, 0x8000, "main"), D("SCREEN", "SCREEN · pantalla de texto", ram + 0x8000, 0x800, "bus")];
+    },
     segaMS(s, m, len) { // SMS Plus: VRAM (16 KB), paleta (32 bytes), variables del VDP y la RAM de 8 KB, en ese orden
       if (len < 16533 + 0x2000 || len > 400000) return null;
       return [D("RAM", "RAM · RAM principal", m + 16533, 0x2000, "main"), D("VRAM", "VRAM · gráficos y mapas", m, 0x4000, "bus"), D("CRAM", "CRAM · paleta", m + 0x4000, 0x20, "bus")];
@@ -192,6 +221,18 @@ const RTC = (() => {
     }
     return found;
   }
+  // Savestates de VICE (Commodore): "VICE Snapshot File" y módulos [nombre de 16][versión de 2][tamaño de 4 con la cabecera][datos]
+  function vice(s, m, len) {
+    const found = {};
+    if (text(s, m, 18) !== "VICE Snapshot File") return found;
+    for (let p = m + 58; p + 22 <= m + len;) {
+      const size = le32(s, p + 18), name = text(s, p, 16).replace(/\0.*$/, "");
+      if (!name || size < 22 || p + size > m + len) break;
+      found[name] = [p + 22, size - 22]; p += size;
+    }
+    return found;
+  }
+  const viceColor = (s, module, offset) => module && module[1] >= offset + 1024 && Array.from({length: 1000}, (_, i) => s[module[0] + offset + i]).every(v => v < 16) ? [module[0] + offset, 1000] : null;
   // null si ese núcleo no tiene mapa o el savestate no tiene el formato esperado
   function memoryMap(s, core) {
     if (!MAPS[core]) return null;
@@ -974,6 +1015,21 @@ const RTC = (() => {
     vbfx: {core: "vb", name: "Virtual Boy Engine", info: "Estilo Virtual Boy: gráficos, mapas y objetos, y números.", modes: {
       tiles: mode("Gráficos (tiles)", stateTiles("CHR", "gb")), maps: mode("Mapas y objetos", stateTiles("DRAM", "packed")),
       numbers: mode("Números y valores", numbers([["WRAM", 0, 0]], 2))}},
+    c64fx: {core: "c64", name: "Commodore 64 Engine", info: "Estilo C64: pantalla de texto, colores, gráficos y números.", modes: {
+      screen: mode("Pantalla de texto", tilemap("SCREEN", 0)), colors: mode("Colores de la pantalla", palettes(["COLOR"], "nes", 15)),
+      gfx: mode("Gráficos y letras", stateTiles("GFX", "gb")), numbers: mode("Números y valores", numbers([["RAM", 0x2, 0xE000], ["RAM", 0x800, 0xA000]], 1))}},
+    c128fx: {core: "c128", name: "Commodore 128 Engine", info: "Estilo C128: pantalla de texto de 40 columnas y números.", modes: {
+      screen: mode("Pantalla de texto", tilemap("SCREEN", 0)),
+      numbers: mode("Números y valores", numbers([["RAM", 0x2, 0xE000], ["RAM", 0x1C00, 0x6000], ["RAM1", 0, 0]], 1))}},
+    vic20fx: {core: "vic20", name: "VIC-20 Engine", info: "Estilo VIC-20: pantalla, colores y números.", modes: {
+      screen: mode("Pantalla de texto", tilemap("SCREEN", 0)), colors: mode("Colores de la pantalla", palettes(["COLOR"], "nes", 15)),
+      numbers: mode("Números y valores", numbers([["RAM", 0, 0x200], ["RAM0", 0x2, 0]], 1))}},
+    plus4fx: {core: "plus4", name: "Plus/4 Engine", info: "Estilo Plus/4: pantalla de texto, colores, gráficos y números.", modes: {
+      screen: mode("Pantalla de texto", tilemap("SCREEN", 0)), colors: mode("Colores de la pantalla", palettes(["COLOR"], "nes", 127)),
+      gfx: mode("Gráficos y letras", stateTiles("GFX", "gb")), numbers: mode("Números y valores", numbers([["RAM", 0x2, 0xE000], ["RAM", 0x1000, 0x8000]], 1))}},
+    petfx: {core: "pet", name: "PET Engine", info: "Estilo PET: pantalla de texto y números.", modes: {
+      screen: mode("Pantalla de texto", tilemap("SCREEN", 0)),
+      numbers: mode("Números y valores", numbers([["RAM", 0x2, 0x7C00], ["RAM", 0x400, 0x3000]], 1))}},
     mdfx: {core: "segaMD", name: "Genesis Engine", info: "Estilo Genesis: tiles, colores, sprites, scroll y números.", modes: {
       tiles: mode("Gráficos y fondos", stateTiles("VRAM", "packed")), palettes: mode("Colores", palettes(["CRAM"], "le", 0x1FF)),
       sprites: mode("Sprites", mdSprites), scroll: mode("Pantalla que se tuerce (scroll)", mdScroll),
